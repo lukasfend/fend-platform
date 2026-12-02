@@ -7,10 +7,17 @@ import { Logo } from "@/components/logo";
 import { SignOutButton } from "@/components/sign-out-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { fontClassName } from "@/lib/fonts";
-import { requireAdmin } from "@/lib/session";
+import { getSession, requireAdmin } from "@/lib/session";
 import messages from "../../../messages/de.json";
 
-export const metadata: Metadata = { title: "Fend Admin", robots: { index: false, follow: false } };
+// Only admins may see the admin title; everyone else gets the plain 404 title so the area stays hidden.
+export async function generateMetadata(): Promise<Metadata> {
+  const session = await getSession();
+  return {
+    title: session?.user.role === "admin" ? "Fend Admin" : "Seite nicht gefunden – Fend",
+    robots: { index: false, follow: false },
+  };
+}
 
 // The admin area is operator-only and German-only, so it lives outside [locale].
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

@@ -162,3 +162,25 @@ test("unknown /de route answers a German 404 page", async ({ page }) => {
   await page.getByRole("link", { name: "Zur Startseite" }).click();
   await expect(page).toHaveURL(/\/de$/);
 });
+
+test("a dotted /de path still goes through the proxy and carries the CSP", async ({ request }) => {
+  const res = await request.get("/de/x.y", { maxRedirects: 0 });
+  expect(res.status()).toBe(404);
+  expect(res.headers()["content-security-policy"]).toMatch(CSP_RE);
+});
+
+test("robots.txt is served directly without a locale redirect", async ({ request }) => {
+  const res = await request.get("/robots.txt", { maxRedirects: 0 });
+  expect(res.status()).toBe(200);
+  expect(res.headers()["location"]).toBeUndefined();
+});
+
+test("the German /de 404 renders without JavaScript", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  const res = await page.goto("/de/gibt-es-nicht");
+  expect(res?.status()).toBe(404);
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await expect(page.getByRole("heading", { level: 1, name: "Seite nicht gefunden" })).toBeVisible();
+  await context.close();
+});

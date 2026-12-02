@@ -6,6 +6,35 @@ test("anonymous visitors get 404 on /admin", async ({ page }) => {
   expect(res?.status()).toBe(404);
 });
 
+test("the anonymous /admin 404 does not reveal the admin area in the title", async ({ page }) => {
+  const res = await page.goto("/admin");
+  expect(res?.status()).toBe(404);
+  await expect(page).not.toHaveTitle(/Admin/);
+  await expect(page.getByRole("heading", { level: 1, name: "Seite nicht gefunden" })).toBeVisible();
+});
+
+test("an unknown /admin route answers a German 404 page", async ({ page }) => {
+  const res = await page.goto("/admin/gibt-es-nicht");
+  expect(res?.status()).toBe(404);
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await expect(page.getByRole("heading", { level: 1, name: "Seite nicht gefunden" })).toBeVisible();
+});
+
+test("an unknown /api route does not render the English default 404", async ({ request }) => {
+  const res = await request.get("/api/gibt-es-nicht");
+  expect(res.status()).toBe(404);
+  expect(await res.text()).not.toContain("This page could not be found");
+});
+
+test("the German 404 for /admin renders without JavaScript", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  const res = await page.goto("/admin/gibt-es-nicht");
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole("heading", { level: 1, name: "Seite nicht gefunden" })).toBeVisible();
+  await context.close();
+});
+
 test("non-admins get 404 on /admin", async ({ page }) => {
   await loginAs(page, "anna@fend.test");
   const res = await page.goto("/admin");
