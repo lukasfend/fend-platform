@@ -76,6 +76,8 @@ describe("workspaces", () => {
       const g = await createGroup(db, a.id, "Team");
       await expectCode(removeMember(db, a.id, g.id, a.id), "LAST_OWNER");
       await expectCode(setRole(db, a.id, g.id, a.id, "editor"), "LAST_OWNER");
+      // addMember on an existing member changes the role: same last-owner rule.
+      await expectCode(addMember(db, a.id, g.id, "a@x.at", "viewer"), "LAST_OWNER");
       await addMember(db, a.id, g.id, "b@x.at", "owner");
       await removeMember(db, a.id, g.id, a.id);
       const rows = await db.select().from(membership).where(eq(membership.workspaceId, g.id));

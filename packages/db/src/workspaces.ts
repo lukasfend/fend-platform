@@ -94,6 +94,9 @@ export async function addMember(db: Db, actorId: string, workspaceId: string, em
     await assertManageableGroup(tx, actorId, workspaceId);
     const [target] = await tx.select({ id: user.id }).from(user).where(eq(user.email, normaliseEmail(email)));
     if (!target) throw new WorkspaceError("USER_NOT_FOUND");
+    // An existing member gets a role change here: apply the same last-owner rule as setRole.
+    // ownersAfter locks the membership rows; for a new member the count only grows.
+    if ((await ownersAfter(tx, workspaceId, target.id, role)) === 0) throw new WorkspaceError("LAST_OWNER");
     await tx
       .insert(membership)
       .values({ workspaceId, userId: target.id, role })
