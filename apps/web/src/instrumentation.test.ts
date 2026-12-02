@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { register } from "./instrumentation";
 
+// register() starts the retention timer; keep it from connecting to the fake DB host below.
+const startRetentionTimer = vi.hoisted(() => vi.fn());
+vi.mock("./lib/retention", () => ({ startRetentionTimer }));
+
 const valid = {
   DATABASE_URL: "postgres://u:p@db:5432/fend",
   BETTER_AUTH_SECRET: "s".repeat(40),
@@ -26,6 +30,7 @@ describe("instrumentation register()", () => {
   it("passes on a valid production env", async () => {
     stub({ ...valid, NEXT_RUNTIME: "nodejs" });
     await expect(register()).resolves.toBeUndefined();
+    expect(startRetentionTimer).toHaveBeenCalledTimes(1);
   });
 
   it("does not parse env in the edge runtime or during next build", async () => {
