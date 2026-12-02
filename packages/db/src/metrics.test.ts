@@ -12,6 +12,7 @@ import {
   p75FromBuckets,
   pruneMetrics,
   recordError,
+  redactSecrets,
   MAX_NEW_KEYS_PER_DAY,
   OVERFLOW_KEY,
   recordPageView,
@@ -167,6 +168,14 @@ describe("metrics recording", () => {
       expect(row!.message).not.toContain("Example.at");
       expect(row!.message).not.toContain(token.slice(0, 10));
     }));
+
+  it("redacts credentials in URLs, keeping scheme, host and path", () => {
+    expect(redactSecrets("connect failed: postgres://fend:s3cret@db:5432/fend")).toBe(
+      "connect failed: postgres://[credentials]@db:5432/fend",
+    );
+    expect(redactSecrets("https://user:pa%40ss@example.com/x")).toBe("https://[credentials]@example.com/x");
+    expect(redactSecrets("redis://:onlypass@cache:6379")).toBe("redis://[credentials]@cache:6379");
+  });
 
   it("redacts before truncating, so no token fragment survives the 500-char cut", () =>
     withTestDb(async (db) => {

@@ -234,13 +234,18 @@ export async function recordWebVital(
 
 export const MAX_ERROR_MESSAGE = 500;
 
+/** `scheme://userinfo@` — userinfo carries URL credentials (user:password), never an email we keep. */
+const URL_USERINFO_RE = /([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^\s/@]*@/g;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 /** Session tokens, magic-link tokens, invite codes, API keys: 24+ chars of [A-Za-z0-9_-]. */
 const TOKEN_RE = /[A-Za-z0-9_-]{24,}/g;
 
-/** Replaces email addresses with "[email]" and long token-like strings with "[redacted]". */
+/** Replaces URL credentials with "[credentials]", emails with "[email]" and tokens with "[redacted]". */
 export function redactSecrets(message: string): string {
-  return message.replace(EMAIL_RE, "[email]").replace(TOKEN_RE, "[redacted]");
+  return message
+    .replace(URL_USERINFO_RE, "$1[credentials]@")
+    .replace(EMAIL_RE, "[email]")
+    .replace(TOKEN_RE, "[redacted]");
 }
 
 /** Stores a server error. The message is redacted first, then cut to 500 chars (no fragment survives). */
