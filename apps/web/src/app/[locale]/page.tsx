@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Link } from "@/i18n/routing";
 
+// Flow gets its link (and the start page its "Flowchart erstellen" button) when the editor ships (Plan 2).
 const TOOLS = [
-  { key: "flow", icon: Workflow, href: "/flow", highlight: true },
+  { key: "flow", icon: Workflow, href: null, highlight: true },
   { key: "shot", icon: Scan, href: null, highlight: false },
   { key: "plan", icon: Calendar, href: null, highlight: false },
 ] as const;
@@ -28,10 +29,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         <p className="text-muted-foreground mb-6 max-w-xl text-lg">{t("lead")}</p>
         <div className="flex flex-wrap gap-3">
           <Button asChild>
-            <Link href="/flow">{t("cta")}</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href="/anmelden">{t("ctaSecondary")}</Link>
+            <Link href="/anmelden">{t("cta")}</Link>
           </Button>
         </div>
       </section>

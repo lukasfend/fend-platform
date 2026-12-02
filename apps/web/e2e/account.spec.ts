@@ -7,9 +7,16 @@ test("start page shows the EU badge and the three tools", async ({ page }) => {
   await expect(page.getByText("Gehostet in Deutschland · DSGVO-konform")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Werkzeuge für deine Arbeit.");
   for (const tool of ["Flow", "Shot", "Plan"]) await expect(page.getByRole("heading", { name: tool })).toBeVisible();
-  await expect(page.getByText("Neu")).toBeVisible();
-  await expect(page.getByText("Bald")).toBeVisible();
+  // Until Plan 2 ships the editor, Flow is "Bald" and nothing links to /de/flow (404).
+  await expect(page.getByText("Neu")).toHaveCount(0);
+  await expect(page.getByText("Bald")).toHaveCount(2);
   await expect(page.getByText("Geplant")).toBeVisible();
+  await expect(page.locator('a[href*="/flow"]')).toHaveCount(0);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link")).toHaveCount(1);
+  const cta = main.getByRole("link", { name: "Anmelden" });
+  await expect(cta).toHaveAttribute("href", "/de/anmelden");
+  await expect(cta).toHaveAttribute("data-variant", "default"); // the primary button
 });
 
 test("account: invites count down, groups and members", async ({ page }) => {

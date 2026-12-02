@@ -8,12 +8,11 @@
     "title": "Werkzeuge für deine Arbeit.",
     "titleMuted": "Daten bleiben in der EU.",
     "lead": "Diagramme, Screenshots und Dienstpläne mit einem Account. Ohne Tracking, ohne Werbung.",
-    "cta": "Flowchart erstellen",
-    "ctaSecondary": "Anmelden",
+    "cta": "Anmelden",
     "tools": {
       "flow": {
         "name": "Flow",
-        "tag": "Neu",
+        "tag": "Bald",
         "text": "Flowcharts und Diagramme. Vorlagen für Pflege und Medizin."
       },
       "shot": {
