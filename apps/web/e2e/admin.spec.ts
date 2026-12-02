@@ -26,12 +26,15 @@ test("an unknown /api route does not render the English default 404", async ({ r
   expect(await res.text()).not.toContain("This page could not be found");
 });
 
-test("the German 404 for /admin renders without JavaScript", async ({ browser }) => {
+test("@prod anonymous /admin, its pages and unknown /admin routes are the same German 404 without JavaScript", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
-  const res = await page.goto("/admin/gibt-es-nicht");
-  expect(res?.status()).toBe(404);
-  await expect(page.getByRole("heading", { level: 1, name: "Seite nicht gefunden" })).toBeVisible();
+  for (const path of ["/admin", "/admin/nutzer", "/admin/gibt-es-nicht"]) {
+    const res = await page.goto(path);
+    expect(res?.status()).toBe(404);
+    await expect(page).toHaveTitle("Seite nicht gefunden – Fend");
+    await expect(page.getByRole("heading", { level: 1, name: "Seite nicht gefunden" })).toBeVisible();
+  }
   await context.close();
 });
 
