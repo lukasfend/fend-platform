@@ -8,6 +8,15 @@ export async function register(): Promise<void> {
   // on every request (incl. /api/health), so the container health check fails and the old one keeps serving.
   const { parseEnv } = await import("./lib/env");
   parseEnv(process.env);
+
+  // Retention must not depend on beacon traffic (quiet weeks, DNT/GPC visitors): prune server errors and
+  // old daily aggregates from here. The DB guard in maybePruneMetrics keeps it to once per 24 h.
+  const [{ maybePruneMetrics }, { getDb }, { startRetentionTimer }] = await Promise.all([
+    import("@fend/db"),
+    import("./lib/db"),
+    import("./lib/retention"),
+  ]);
+  startRetentionTimer(() => maybePruneMetrics(getDb(), new Date()));
 }
 
 /**
