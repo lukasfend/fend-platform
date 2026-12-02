@@ -13,7 +13,7 @@ Stand: 2026-12-02. Zielgruppe: Betreiber von fend.software.
 5. Lege eine Hetzner-Firewall an:
    - Port 22 nur für deine eigene IP-Adresse.
    - Port 80 und 443 für alle.
-   - Alle anderen Ports gesperrt. Wichtig: Port 3000 der App darf nie öffentlich sein (siehe Schritt 11).
+   - Alle anderen Ports gesperrt. Wichtig: Port 3000 der App darf nie öffentlich sein (siehe Schritt 9). Auch Port 8000 (Coolify-Oberfläche) bleibt gesperrt.
 
 ## 2. Grundschutz
 
@@ -29,9 +29,15 @@ Stand: 2026-12-02. Zielgruppe: Betreiber von fend.software.
 ## 3. Coolify und Datenbank
 
 1. Installiere Coolify nach der offiziellen Anleitung auf coolify.io.
-2. Lege in Coolify eine Ressource „PostgreSQL 17“ an.
-3. Lass die Option „Publicly accessible“ ausgeschaltet.
-4. Notiere die interne Verbindungs-URL. Sie ist der Wert für `DATABASE_URL`.
+2. Öffne die Coolify-Oberfläche über einen SSH-Tunnel. Grund: Die Firewall lässt nur die Ports 22, 80 und 443 durch; Port 8000 bleibt zu.
+   ```bash
+   ssh -L 8000:localhost:8000 root@<server-ip>
+   ```
+   Lass die SSH-Sitzung offen. Öffne dann auf deinem Rechner `http://localhost:8000`. Lege beim ersten Aufruf sofort das Admin-Konto an.
+3. Optional, später: Gib Coolify eine eigene Subdomain mit HTTPS (z. B. `coolify.fend.software`, in den Coolify-Einstellungen als Domain der Instanz). Dann brauchst du den Tunnel nicht mehr. Port 8000 bleibt trotzdem in der Firewall gesperrt.
+4. Lege in Coolify eine Ressource „PostgreSQL 17“ an.
+5. Lass die Option „Publicly accessible“ ausgeschaltet.
+6. Notiere die interne Verbindungs-URL. Sie ist der Wert für `DATABASE_URL`.
 
 ## 4. Backups
 
@@ -121,6 +127,10 @@ Trage die Netto-Monatspreise ein. Die Summe muss unter 35 € liegen.
 | **Summe** | |
 
 ## Lokaler Image-Test (optional)
+
+Coolify baut aus dem Git-Repository. `pnpm docker:check` baut das Image genauso aus dem letzten Commit (`git archive HEAD`); nicht eingecheckte Dateien fallen dabei auf. Zusätzliche Argumente gehen an `docker build`, z. B. `pnpm docker:check --network host`.
+
+Einfacher Build aus dem Arbeitsverzeichnis:
 
 ```bash
 docker build -f apps/web/Dockerfile -t fend-web .
