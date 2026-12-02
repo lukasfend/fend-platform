@@ -1,11 +1,26 @@
-import { account, createPersonalWorkspace, normaliseEmail, session, user, verification } from "@fend/db";
+import {
+  account,
+  checkInvite,
+  claimInvite,
+  completeInvite,
+  createPersonalWorkspace,
+  findUserIdByEmail,
+  InviteError,
+  normaliseEmail,
+  session,
+  user,
+  verification,
+  type Db,
+} from "@fend/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins/magic-link";
+import { z } from "zod";
 import { getDb } from "./db";
 import { env } from "./env";
+import { INVITE_COOKIE } from "./invite-cookie";
 import { sendMail } from "./mail";
 
 export const MAGIC_LINK_TTL_SECONDS = 15 * 60;
@@ -25,10 +40,22 @@ export function magicLinkMail(url: string) {
   };
 }
 
-/** Task 6 replaces this with the invite check. Until then nobody can sign up via the web. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Task 6 checks the invite for this email
-async function maySignUp(_email: string): Promise<boolean> {
-  return false;
+/** A magic link may be sent to existing users, or to new emails carrying a valid invite cookie. */
+async function mayRequestLink(db: Db, email: string, inviteCode: string | null | undefined): Promise<boolean> {
+  if ((await findUserIdByEmail(db, email)) !== null) return true;
+  return !!inviteCode && (await checkInvite(db, inviteCode, email)).ok;
+}
+
+const signupNotAllowed = () =>
+  new APIError("BAD_REQUEST", { code: "SIGNUP_NOT_ALLOWED", message: "Sign-up requires an invite" });
+
+/** Runs one sign-up follow-up step; logs instead of throwing because the user row is already committed. */
+async function bestEffort(step: string, fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    console.error(`[auth] sign-up step "${step}" failed`, err);
+  }
 }
 
 function createAuth() {
@@ -44,18 +71,46 @@ function createAuth() {
         inviteQuota: { type: "number", input: false, defaultValue: 3, required: false },
       },
     },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sign-in/magic-link") return;
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        if (typeof body.email !== "string") return; // the endpoint's own validation answers
+        const email = normaliseEmail(body.email);
+        if (!z.email().safeParse(email).success) return;
+        if (!(await mayRequestLink(db, email, ctx.getCookie(INVITE_COOKIE)))) {
+          // Unknown email without a valid invite: answer exactly like a real send, without sending,
+          // so the response does not reveal whether an account exists (no enumeration).
+          return ctx.json({ status: true });
+        }
+        return { context: { body: { ...body, email } } };
+      }),
+    },
     databaseHooks: {
       user: {
         create: {
-          before: async (data) => {
+          // `ctx` is the endpoint context of the magic-link verify request (the click on the link).
+          before: async (data, ctx) => {
             const email = normaliseEmail(data.email);
-            if (!(await maySignUp(email))) {
-              throw new APIError("BAD_REQUEST", { code: "SIGNUP_NOT_ALLOWED", message: "Sign-up requires an invite" });
+            const code = ctx?.getCookie(INVITE_COOKIE);
+            if (!code) throw signupNotAllowed();
+            try {
+              await claimInvite(db, code, email);
+            } catch (err) {
+              if (err instanceof InviteError) {
+                throw new APIError("BAD_REQUEST", { code: `INVITE_${err.code}`, message: "Invite not usable" });
+              }
+              throw err;
             }
             return { data: { ...data, email } };
           },
-          after: async (created) => {
-            await createPersonalWorkspace(db, created.id);
+          // Runs after the user insert committed; not atomic with it. Each step runs on its own so one
+          // failure does not skip the others. If completeInvite fails, the claim stays blocking because
+          // claimInvite treats a stale claim whose user exists as used.
+          after: async (created, ctx) => {
+            await bestEffort("completeInvite", () => completeInvite(db, created.email, created.id));
+            await bestEffort("createPersonalWorkspace", () => createPersonalWorkspace(db, created.id));
+            ctx?.setCookie(INVITE_COOKIE, "", { path: "/", maxAge: 0, httpOnly: true, secure: true, sameSite: "lax" });
           },
         },
       },
@@ -64,7 +119,11 @@ function createAuth() {
       magicLink({
         expiresIn: MAGIC_LINK_TTL_SECONDS,
         sendMagicLink: async ({ email, url }) => {
-          await sendMail({ to: normaliseEmail(email), ...magicLinkMail(url) });
+          // Not awaited: SMTP takes far longer than the silent no-send branch in hooks.before, so an
+          // awaited send would let response time reveal whether an account exists. Failures are logged.
+          void sendMail({ to: normaliseEmail(email), ...magicLinkMail(url) }).catch((err: unknown) =>
+            console.error("[auth] magic-link mail failed", err),
+          );
         },
       }),
       nextCookies(), // must stay last

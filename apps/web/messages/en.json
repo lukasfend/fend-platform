@@ -21,5 +21,15 @@
   "account": {
     "title": "Account",
     "signedInAs": "Signed in as"
+  },
+  "invite": {
+    "title": "You are invited",
+    "intro": "Enter your email address. We will send you a login link to create your Fend account.",
+    "invalidTitle": "Invite",
+    "forEmail": "This invite is for {email}.",
+    "NOT_FOUND": "This invite does not exist.",
+    "EXPIRED": "This invite has expired.",
+    "USED": "This invite has already been used.",
+    "EMAIL_MISMATCH": "This invite is for a different email address."
   }
 }
