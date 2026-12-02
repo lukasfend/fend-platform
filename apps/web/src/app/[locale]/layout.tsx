@@ -6,6 +6,8 @@ import { ThemeProvider } from "next-themes";
 import { routing } from "@/i18n/routing";
 import { alternatesFor } from "@/i18n/alternates";
 import { fontClassName } from "@/lib/fonts";
+import { SiteHeader } from "@/components/site-header";
+import { SiteFooter } from "@/components/site-footer";
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -31,7 +33,11 @@ export default async function LocaleLayout({
     <html lang={locale} className={`${fontClassName} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-full flex flex-col">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <NextIntlClientProvider>{children}</NextIntlClientProvider>
+          <NextIntlClientProvider>
+            <SiteHeader />
+            {children}
+            <SiteFooter />
+          </NextIntlClientProvider>
         </ThemeProvider>
       </body>
     </html>

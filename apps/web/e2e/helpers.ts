@@ -66,3 +66,14 @@ export type SeededInvites = { open: string; crossDevice: string; takeover: strin
 export function seededInvites(): SeededInvites {
   return JSON.parse(readFileSync(join(__dirname, ".fixtures", "invites.json"), "utf8")) as SeededInvites;
 }
+
+/** Logs `email` in through the real magic-link flow and lands on /de/konto. */
+export async function loginAs(page: Page, email: string): Promise<void> {
+  const since = new Date();
+  const earlier = await mailIdsTo(email);
+  await page.goto("/de/anmelden");
+  await page.getByLabel("E-Mail-Adresse").fill(email);
+  await page.getByRole("button", { name: "Login-Link senden" }).click();
+  const link = magicLinkIn(await mailText((await waitForMail(email, since, earlier)).ID));
+  await openMagicLink(page, link);
+}

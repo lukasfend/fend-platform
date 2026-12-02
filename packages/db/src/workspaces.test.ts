@@ -106,3 +106,18 @@ describe("workspaces", () => {
       await expectCode(addMember(db, v.id, g.id, "v@x.at", "viewer"), "FORBIDDEN");
     }));
 });
+
+describe("listMembers", () => {
+  it("lists members with email and role, owners first", () =>
+    withTestDb(async (db) => {
+      const a = await seedUser(db, { email: "a@x.at" });
+      await seedUser(db, { email: "b@x.at" });
+      const g = await createGroup(db, a.id, "Team");
+      await addMember(db, a.id, g.id, "b@x.at", "viewer");
+      const { listMembers } = await import("./workspaces");
+      expect(await listMembers(db, g.id)).toEqual([
+        { userId: a.id, email: "a@x.at", role: "owner" },
+        expect.objectContaining({ email: "b@x.at", role: "viewer" }),
+      ]);
+    }));
+});

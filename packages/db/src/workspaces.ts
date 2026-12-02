@@ -130,3 +130,15 @@ export async function listWorkspaces(db: Db, userId: string): Promise<Array<Work
   // enum order: personal before group
   return rows.map((r) => ({ ...r.ws, role: r.role }));
 }
+
+const ROLE_ORDER: Record<Role, number> = { owner: 0, editor: 1, viewer: 2 };
+
+export async function listMembers(db: Db, workspaceId: string): Promise<Array<{ userId: string; email: string; role: Role }>> {
+  const rows = await db
+    .select({ userId: membership.userId, email: user.email, role: membership.role })
+    .from(membership)
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(eq(membership.workspaceId, workspaceId))
+    .orderBy(user.email);
+  return rows.sort((x, y) => ROLE_ORDER[x.role] - ROLE_ORDER[y.role]);
+}
