@@ -1,13 +1,12 @@
 import "server-only";
 import {
   account,
-  checkInvite,
-  claimInvite,
   completeInvite,
   createPersonalWorkspace,
   findUserIdByEmail,
-  InviteError,
+  hasOpenClaim,
   normaliseEmail,
+  redeemClaim,
   session,
   user,
   verification,
@@ -20,7 +19,6 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { getDb } from "./db";
 import { env } from "./env";
-import { INVITE_COOKIE } from "./invite-cookie";
 import { sendMail } from "./mail";
 
 export const MAGIC_LINK_TTL_SECONDS = 15 * 60;
@@ -41,16 +39,16 @@ export function magicLinkMail(url: string) {
 }
 
 /**
- * A magic link may be sent to existing users, or to new emails carrying a valid invite cookie.
- * Both lookups always run, so the decision takes the same work for known and unknown emails.
+ * A magic link may be sent to existing users, or to new emails holding an open invite claim (made on the
+ * invite page). Both lookups always run, so the decision takes the same work for known and unknown emails.
  */
-async function mayRequestLink(db: Db, email: string, inviteCode: string | null | undefined): Promise<boolean> {
-  const [userId, invite] = await Promise.all([
-    findUserIdByEmail(db, email),
-    inviteCode ? checkInvite(db, inviteCode, email) : Promise.resolve({ ok: false as const }),
-  ]);
-  return userId !== null || invite.ok;
+async function mayRequestLink(db: Db, email: string): Promise<boolean> {
+  const [userId, claimed] = await Promise.all([findUserIdByEmail(db, email), hasOpenClaim(db, email)]);
+  return userId !== null || claimed;
 }
+
+/** Invitation redeemed in user.create.before, handed to user.create.after (same endpoint context object). */
+const redeemedInvitation = new WeakMap<object, string>();
 
 const signupNotAllowed = () =>
   new APIError("BAD_REQUEST", { code: "SIGNUP_NOT_ALLOWED", message: "Sign-up requires an invite" });
@@ -97,28 +95,22 @@ function createAuth() {
     databaseHooks: {
       user: {
         create: {
-          // `ctx` is the endpoint context of the magic-link verify request (the click on the link).
+          // `ctx` is the endpoint context of the magic-link verify request (the click on the link), in any
+          // browser: the invite is found by the claimed email, not by a cookie.
           before: async (data, ctx) => {
             const email = normaliseEmail(data.email);
-            const code = ctx?.getCookie(INVITE_COOKIE);
-            if (!code) throw signupNotAllowed();
-            try {
-              await claimInvite(db, code, email);
-            } catch (err) {
-              if (err instanceof InviteError) {
-                throw new APIError("BAD_REQUEST", { code: `INVITE_${err.code}`, message: "Invite not usable" });
-              }
-              throw err;
-            }
-            return { data: { ...data, email } };
+            const redeemed = await redeemClaim(db, email);
+            if (!redeemed) throw signupNotAllowed();
+            if (ctx) redeemedInvitation.set(ctx, redeemed.invitationId);
+            // createdAt >= claimedAt marks "registered through this claim" (see claimInvite).
+            return { data: { ...data, email, createdAt: redeemed.claimedAt, updatedAt: redeemed.claimedAt } };
           },
           // Runs after the user insert committed; not atomic with it. Each step runs on its own so one
-          // failure does not skip the others. If completeInvite fails, the claim stays blocking because
-          // claimInvite treats a stale claim whose user exists as used.
+          // failure does not skip the others. The invite is already marked redeemed by redeemClaim.
           after: async (created, ctx) => {
-            await bestEffort("completeInvite", () => completeInvite(db, created.email, created.id));
+            const invitationId = ctx ? redeemedInvitation.get(ctx) : undefined;
+            await bestEffort("completeInvite", () => completeInvite(db, created.email, created.id, invitationId));
             await bestEffort("createPersonalWorkspace", () => createPersonalWorkspace(db, created.id));
-            ctx?.setCookie(INVITE_COOKIE, "", { path: "/", maxAge: 0, httpOnly: true, secure: true, sameSite: "lax" });
           },
         },
       },
@@ -128,11 +120,11 @@ function createAuth() {
         expiresIn: MAGIC_LINK_TTL_SECONDS,
         // Only a SHA-256 of the token is stored, so tokens in the DB (or a backup) cannot be used.
         storeToken: "hashed",
-        sendMagicLink: async ({ email, url }, ctx) => {
+        sendMagicLink: async ({ email, url }) => {
           // Runs after the endpoint stored the verification row. Unknown emails without a valid invite get
           // the same response as a real send, without a mail (no account enumeration).
           const to = normaliseEmail(email);
-          if (!(await mayRequestLink(db, to, ctx?.getCookie(INVITE_COOKIE)))) return;
+          if (!(await mayRequestLink(db, to))) return;
           // Not awaited: SMTP takes far longer than the silent no-send branch, so an awaited send would
           // let response time reveal whether an account exists. Failures are logged.
           void sendMail({ to, ...magicLinkMail(url) }).catch((err: unknown) =>

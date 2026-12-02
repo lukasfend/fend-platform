@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import { withTestDb } from "../test/setup";
 import {
   checkInvite,
+  CLAIM_TTL_MS,
   claimInvite,
   completeInvite,
   createInvite,
+  hasOpenClaim,
   hashInviteCode,
   InviteError,
+  redeemClaim,
   remainingInvites,
 } from "./invites";
 import { invitation, user } from "./schema";
@@ -19,6 +22,17 @@ const expectCode = async (p: Promise<unknown>, code: string) => {
 };
 
 const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+
+/** The sign-up path as auth.ts runs it: claim on the invite page, redeem at verify, complete after insert. */
+async function signUp(db: Parameters<typeof seedUser>[0], code: string, email: string) {
+  await claimInvite(db, code, email);
+  const redeemed = await redeemClaim(db, email);
+  if (!redeemed) throw new Error("no claim to redeem");
+  const n = await seedUser(db, { email });
+  await completeInvite(db, email, n.id, redeemed.invitationId);
+  return n;
+}
 
 describe("invites", () => {
   it("creates a base64url code of 24 random bytes and stores only its SHA-256 hash", () =>
@@ -66,9 +80,7 @@ describe("invites", () => {
     withTestDb(async (db) => {
       const u = await seedUser(db, { email: "u@x.at" });
       const { code } = await createInvite(db, u.id);
-      await claimInvite(db, code, "new@x.at");
-      const n = await seedUser(db, { email: "new@x.at" });
-      await completeInvite(db, "new@x.at", n.id);
+      await signUp(db, code, "new@x.at");
       await db.update(invitation).set({ expiresAt: new Date(Date.now() - 1000) });
       expect(await remainingInvites(db, u.id)).toBe(2);
     }));
@@ -77,9 +89,7 @@ describe("invites", () => {
     withTestDb(async (db) => {
       const u = await seedUser(db, { email: "u@x.at" });
       const { code } = await createInvite(db, u.id);
-      await claimInvite(db, code, "gone@x.at");
-      const n = await seedUser(db, { email: "gone@x.at" });
-      await completeInvite(db, "gone@x.at", n.id);
+      const n = await signUp(db, code, "gone@x.at");
       await db.delete(user).where(eq(user.id, n.id));
       const [row] = await db.select().from(invitation);
       expect(row!.redeemedById).toBeNull();
@@ -122,7 +132,8 @@ describe("invites", () => {
       const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
       expect(rejected.reason).toBeInstanceOf(InviteError);
       expect(rejected.reason).toMatchObject({ code: "USED" });
-      expect(await checkInvite(db, code)).toEqual({ ok: false, reason: "USED" });
+      // A claim alone does not make the invite page say USED; only a redemption does.
+      expect(await checkInvite(db, code)).toEqual({ ok: true, email: null });
     }));
 
   it("matches the invited email case-insensitively", () =>
@@ -139,40 +150,122 @@ describe("invites", () => {
       expect(row!.claimedAt).toBeInstanceOf(Date);
     }));
 
-  it("completeInvite marks the claim as redeemed; the code is USED afterwards", () =>
+  it("redeemClaim + completeInvite mark the claim as redeemed; the code is USED afterwards", () =>
     withTestDb(async (db) => {
       const u = await seedUser(db, { email: "u@x.at" });
       const { code } = await createInvite(db, u.id);
       await claimInvite(db, code, "New@X.at");
-      const n = await seedUser(db, { email: "new@x.at" });
-      await completeInvite(db, "NEW@x.at", n.id);
+      const redeemed = await redeemClaim(db, "NEW@x.at");
+      expect(redeemed).not.toBeNull();
+      const n = await seedUser(db, { email: "new@x.at", createdAt: redeemed!.claimedAt });
+      await completeInvite(db, "NEW@x.at", n.id, redeemed!.invitationId);
       const [row] = await db.select().from(invitation);
       expect(row!.redeemedById).toBe(n.id);
+      expect(row!.redeemedAt).toBeInstanceOf(Date);
       expect(await checkInvite(db, code)).toEqual({ ok: false, reason: "USED" });
       await expectCode(claimInvite(db, code, "other@x.at"), "USED");
     }));
 
-  it("treats a claim older than 1 hour without redemption and without user as unclaimed", () =>
+  it("refreshes the claim when the same email claims again (resend)", () =>
     withTestDb(async (db) => {
       const u = await seedUser(db, { email: "u@x.at" });
       const { code } = await createInvite(db, u.id);
-      await claimInvite(db, code, "crashed@x.at");
-      await expectCode(claimInvite(db, code, "other@x.at"), "USED");
-      await db.update(invitation).set({ claimedAt: new Date(Date.now() - HOUR - 1000) });
-      expect(await checkInvite(db, code)).toEqual({ ok: true, email: null });
-      await claimInvite(db, code, "other@x.at");
+      await claimInvite(db, code, "a@x.at");
+      const old = new Date(Date.now() - 20 * MINUTE);
+      await db.update(invitation).set({ claimedAt: old });
+      await claimInvite(db, code, "A@x.at");
       const [row] = await db.select().from(invitation);
-      expect(row!.claimedEmail).toBe("other@x.at");
+      expect(row!.claimedEmail).toBe("a@x.at");
+      expect(Date.now() - row!.claimedAt!.getTime()).toBeLessThan(MINUTE);
     }));
 
-  it("keeps a stale claim whose user exists (completeInvite failed) as USED", () =>
+  it("rejects a claim by another email while the first claim is fresh (< 30 min)", () =>
+    withTestDb(async (db) => {
+      expect(CLAIM_TTL_MS).toBe(30 * MINUTE);
+      const u = await seedUser(db, { email: "u@x.at" });
+      const { code } = await createInvite(db, u.id);
+      await claimInvite(db, code, "a@x.at");
+      await db.update(invitation).set({ claimedAt: new Date(Date.now() - 29 * MINUTE) });
+      await expectCode(claimInvite(db, code, "b@x.at"), "USED");
+    }));
+
+  it("lets another email take over a stale claim (> 30 min)", () =>
+    withTestDb(async (db) => {
+      const u = await seedUser(db, { email: "u@x.at" });
+      const { code } = await createInvite(db, u.id);
+      await claimInvite(db, code, "a@x.at");
+      await db.update(invitation).set({ claimedAt: new Date(Date.now() - 31 * MINUTE) });
+      await claimInvite(db, code, "b@x.at");
+      const [row] = await db.select().from(invitation);
+      expect(row!.claimedEmail).toBe("b@x.at");
+      expect(await hasOpenClaim(db, "a@x.at")).toBe(false);
+      expect(await hasOpenClaim(db, "b@x.at")).toBe(true);
+      expect(await redeemClaim(db, "a@x.at")).toBeNull();
+    }));
+
+  it("keeps a stale claim USED when its email registered through it (user created after the claim)", () =>
     withTestDb(async (db) => {
       const u = await seedUser(db, { email: "u@x.at" });
       const { code } = await createInvite(db, u.id);
       await claimInvite(db, code, "half@x.at");
-      await seedUser(db, { email: "half@x.at" }); // user created, completeInvite never ran
-      await db.update(invitation).set({ claimedAt: new Date(Date.now() - HOUR - 1000) });
-      expect(await checkInvite(db, code)).toEqual({ ok: false, reason: "USED" });
+      const claimedAt = new Date(Date.now() - 31 * MINUTE);
+      await db.update(invitation).set({ claimedAt });
+      // User created through the claim, but completeInvite never ran.
+      await seedUser(db, { email: "half@x.at", createdAt: new Date(claimedAt.getTime() + 1000) });
       await expectCode(claimInvite(db, code, "other@x.at"), "USED");
+    }));
+
+  it("lets an existing user claim without burning the invite", () =>
+    withTestDb(async (db) => {
+      const u = await seedUser(db, { email: "u@x.at" });
+      await seedUser(db, { email: "old@x.at", createdAt: new Date(Date.now() - 24 * HOUR) });
+      const { code } = await createInvite(db, u.id);
+      await claimInvite(db, code, "old@x.at");
+      expect(await checkInvite(db, code)).toEqual({ ok: true, email: null });
+      await db.update(invitation).set({ claimedAt: new Date(Date.now() - 31 * MINUTE) });
+      await claimInvite(db, code, "new@x.at");
+      const [row] = await db.select().from(invitation);
+      expect(row!.claimedEmail).toBe("new@x.at");
+      expect(row!.redeemedAt).toBeNull();
+    }));
+
+  it("lets exactly one of two parallel redeemClaim calls for one email and one invite succeed", () =>
+    withTestDb(async (db) => {
+      const u = await seedUser(db, { email: "u@x.at" });
+      const { code } = await createInvite(db, u.id);
+      await claimInvite(db, code, "new@x.at");
+      const results = await Promise.all([redeemClaim(db, "new@x.at"), redeemClaim(db, "new@x.at")]);
+      expect(results.filter((r) => r !== null)).toHaveLength(1);
+    }));
+
+  it("does not redeem a claim whose invite expired before verification", () =>
+    withTestDb(async (db) => {
+      const u = await seedUser(db, { email: "u@x.at" });
+      const { code } = await createInvite(db, u.id);
+      await claimInvite(db, code, "late@x.at");
+      await db.update(invitation).set({ expiresAt: new Date(Date.now() - 1000) });
+      expect(await hasOpenClaim(db, "late@x.at")).toBe(false);
+      expect(await redeemClaim(db, "late@x.at")).toBeNull();
+    }));
+
+  it("completeInvite frees the other open claims of that email", () =>
+    withTestDb(async (db) => {
+      const u = await seedUser(db, { email: "u@x.at" });
+      const first = (await createInvite(db, u.id)).code;
+      const second = (await createInvite(db, u.id)).code;
+      await claimInvite(db, first, "multi@x.at");
+      await claimInvite(db, second, "multi@x.at");
+      const redeemed = await redeemClaim(db, "multi@x.at");
+      const n = await seedUser(db, { email: "multi@x.at" });
+      await completeInvite(db, "multi@x.at", n.id, redeemed!.invitationId);
+      const rows = await db.select().from(invitation);
+      const used = rows.find((r) => r.id === redeemed!.invitationId)!;
+      const other = rows.find((r) => r.id !== redeemed!.invitationId)!;
+      expect(used.redeemedById).toBe(n.id);
+      expect(other.claimedEmail).toBeNull();
+      expect(other.redeemedAt).toBeNull();
+      // The freed invite is immediately claimable by someone else.
+      const freeCode = other.codeHash === hashInviteCode(first) ? first : second;
+      await claimInvite(db, freeCode, "someone@x.at");
     }));
 });

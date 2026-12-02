@@ -1,13 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, desc, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { Db } from "./client";
 import { normaliseEmail } from "./email";
 import { invitation, user } from "./schema";
-import { findUserIdByEmail } from "./users";
 
 export const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
-/** A claim this old without redemption (and without a user for the claimed email) is treated as a crashed sign-up. */
-export const CLAIM_STALE_MS = 60 * 60 * 1000;
+/**
+ * How long a claim (email entered on the invite page) blocks the invite for other emails. Long enough to
+ * open the mail on another device and click the link; afterwards another code holder may take it over.
+ */
+export const CLAIM_TTL_MS = 30 * 60 * 1000;
 
 export type InviteFailure = "NOT_FOUND" | "EXPIRED" | "USED" | "EMAIL_MISMATCH";
 export type InviteErrorCode = InviteFailure | "QUOTA_EXCEEDED";
@@ -70,63 +72,129 @@ export async function createInvite(
   });
 }
 
-/** Whether a claim (sign-up in progress or done) still blocks the code. */
-async function isClaimed(db: Conn, row: InvitationRow, now: Date): Promise<boolean> {
-  if (row.redeemedAt) return true;
-  if (!row.claimedAt || !row.claimedEmail) return false;
-  if (now.getTime() - row.claimedAt.getTime() <= CLAIM_STALE_MS) return true;
-  // Stale claim: crash recovery frees it, unless the user was created and only completeInvite failed.
-  return (await findUserIdByEmail(db, row.claimedEmail)) !== null;
-}
-
-async function evaluate(db: Conn, row: InvitationRow | undefined, email: string | undefined): Promise<InviteFailure | null> {
+/** Invite-level checks shared by the invite page and claimInvite; claims by other emails are not considered here. */
+function evaluate(row: InvitationRow | undefined, email: string | undefined, now: Date): InviteFailure | null {
   if (!row) return "NOT_FOUND";
-  const now = new Date();
-  if (await isClaimed(db, row, now)) return "USED";
+  if (row.redeemedAt) return "USED";
   if (row.expiresAt.getTime() <= now.getTime()) return "EXPIRED";
   if (email !== undefined && row.email !== null && row.email !== normaliseEmail(email)) return "EMAIL_MISMATCH";
   return null;
 }
 
+/** Validates a code for the invite page. A pending claim does not make it USED; only a redemption does. */
 export async function checkInvite(
   db: Db,
   code: string,
   email?: string,
 ): Promise<{ ok: true; email: string | null } | { ok: false; reason: InviteFailure }> {
   const [row] = await db.select().from(invitation).where(eq(invitation.codeHash, hashInviteCode(code)));
-  const reason = await evaluate(db, row, email);
+  const reason = evaluate(row, email, new Date());
   return reason ? { ok: false, reason } : { ok: true, email: row!.email };
 }
 
+/** Whether a stale claim by `claimedEmail` led to an account (user created at or after the claim). */
+async function registeredThroughClaim(tx: Tx, claimedEmail: string, claimedAt: Date): Promise<boolean> {
+  const [u] = await tx.select({ createdAt: user.createdAt }).from(user).where(eq(user.email, claimedEmail));
+  return !!u && u.createdAt.getTime() >= claimedAt.getTime();
+}
+
+/**
+ * Binds the invite to `email` for CLAIM_TTL_MS (invite page, before the magic link is requested).
+ * The same email refreshes its claim (resend). Another email may take over only a stale claim, and not
+ * when the stale claimant registered through it. Existing users claim too, so the page behaves the same
+ * for everyone; their claim never redeems the invite.
+ */
 export async function claimInvite(db: Db, code: string, email: string): Promise<void> {
+  const target = normaliseEmail(email);
   await db.transaction(async (tx) => {
     const [row] = await tx
       .select()
       .from(invitation)
       .where(eq(invitation.codeHash, hashInviteCode(code)))
       .for("update");
-    const reason = await evaluate(tx, row, email);
+    const now = new Date();
+    const reason = evaluate(row, target, now);
     if (reason) throw new InviteError(reason);
-    await tx
-      .update(invitation)
-      .set({ claimedEmail: normaliseEmail(email), claimedAt: new Date() })
-      .where(eq(invitation.id, row!.id));
+    const { claimedEmail, claimedAt } = row!;
+    if (claimedEmail && claimedAt && claimedEmail !== target) {
+      if (now.getTime() - claimedAt.getTime() < CLAIM_TTL_MS) throw new InviteError("USED");
+      if (await registeredThroughClaim(tx, claimedEmail, claimedAt)) throw new InviteError("USED");
+    }
+    await tx.update(invitation).set({ claimedEmail: target, claimedAt: now }).where(eq(invitation.id, row!.id));
   });
 }
 
-/** Marks the most recent open claim for `email` as redeemed by `userId`. Idempotent. */
-export async function completeInvite(db: Db, email: string, userId: string): Promise<void> {
+/** Condition for a claim that can still be redeemed by `email`. */
+const openClaimFor = (email: string, now: Date) =>
+  and(eq(invitation.claimedEmail, email), isNull(invitation.redeemedAt), gt(invitation.expiresAt, now));
+
+/** Send gate for new emails: an unredeemed claim on an unexpired invite exists for exactly this email. */
+export async function hasOpenClaim(db: Conn, email: string): Promise<boolean> {
   const [row] = await db
     .select({ id: invitation.id })
     .from(invitation)
-    .where(and(eq(invitation.claimedEmail, normaliseEmail(email)), isNull(invitation.redeemedAt)))
-    .orderBy(desc(invitation.claimedAt))
+    .where(openClaimFor(normaliseEmail(email), new Date()))
     .limit(1);
-  if (!row) return;
-  await db
-    .update(invitation)
-    .set({ redeemedById: userId, redeemedAt: new Date() })
-    .where(and(eq(invitation.id, row.id), isNull(invitation.redeemedAt)));
+  return !!row;
+}
+
+/**
+ * Called when a new user is about to be created (magic-link verify). Locks the newest open claim for
+ * `email`, re-stamps `claimedAt` and marks it redeemed in the same statement, so two parallel sign-ups
+ * cannot both pass on one invite. Returns null when no open claim exists. Use the returned `claimedAt`
+ * as the new user's `createdAt`.
+ */
+export async function redeemClaim(db: Db, email: string): Promise<{ invitationId: string; claimedAt: Date } | null> {
+  const target = normaliseEmail(email);
+  return db.transaction(async (tx) => {
+    const now = new Date();
+    const [row] = await tx
+      .select({ id: invitation.id })
+      .from(invitation)
+      .where(openClaimFor(target, now))
+      .orderBy(desc(invitation.claimedAt))
+      .limit(1)
+      .for("update");
+    if (!row) return null;
+    // FOR UPDATE re-checks the WHERE after a concurrent commit; setting redeemedAt makes the row drop out.
+    const [updated] = await tx
+      .update(invitation)
+      .set({ claimedAt: now, redeemedAt: now })
+      .where(and(eq(invitation.id, row.id), isNull(invitation.redeemedAt)))
+      .returning({ id: invitation.id });
+    return updated ? { invitationId: updated.id, claimedAt: now } : null;
+  });
+}
+
+/**
+ * After the user row committed: records who redeemed the invite and frees every other open claim of the
+ * same email, so those invites return to their holders. Without `invitationId` (no endpoint context), the
+ * newest claim for the email without a redeemer is used. Idempotent.
+ */
+export async function completeInvite(db: Db, email: string, userId: string, invitationId?: string): Promise<void> {
+  const target = normaliseEmail(email);
+  await db.transaction(async (tx) => {
+    let id = invitationId;
+    if (!id) {
+      const [row] = await tx
+        .select({ id: invitation.id })
+        .from(invitation)
+        .where(and(eq(invitation.claimedEmail, target), isNull(invitation.redeemedById)))
+        .orderBy(desc(invitation.claimedAt))
+        .limit(1);
+      id = row?.id;
+    }
+    if (!id) return;
+    const [current] = await tx.select({ redeemedAt: invitation.redeemedAt }).from(invitation).where(eq(invitation.id, id));
+    await tx
+      .update(invitation)
+      .set({ redeemedById: userId, redeemedAt: current?.redeemedAt ?? new Date() })
+      .where(and(eq(invitation.id, id), isNull(invitation.redeemedById)));
+    await tx
+      .update(invitation)
+      .set({ claimedEmail: null, claimedAt: null })
+      .where(and(eq(invitation.claimedEmail, target), isNull(invitation.redeemedAt), ne(invitation.id, id)));
+  });
 }
 
 export async function remainingInvites(db: Db, userId: string): Promise<number | "unlimited"> {

@@ -39,7 +39,7 @@ export function magicLinkIn(text: string): string {
   return link;
 }
 
-export type SeededInvites = { open: string; cookieLost: string; expired: string };
+export type SeededInvites = { open: string; crossDevice: string; takeover: string; expired: string };
 
 /** Invite codes written by scripts/e2e-seed.ts. */
 export function seededInvites(): SeededInvites {

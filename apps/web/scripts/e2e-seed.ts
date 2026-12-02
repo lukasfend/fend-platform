@@ -27,14 +27,15 @@ async function main() {
     await seedUser(db, { email: "anna@fend.test" });
 
     const open = (await createInvite(db, admin.id)).code;
-    const cookieLost = (await createInvite(db, admin.id)).code;
+    const crossDevice = (await createInvite(db, admin.id)).code;
+    const takeover = (await createInvite(db, admin.id)).code;
     const expired = (await createInvite(db, admin.id)).code;
     await db.$client`
       UPDATE invitation SET expires_at = now() - interval '1 second' WHERE code_hash = ${hashInviteCode(expired)}`;
 
     const dir = join(__dirname, "..", "e2e", ".fixtures");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "invites.json"), JSON.stringify({ open, cookieLost, expired }));
+    writeFileSync(join(dir, "invites.json"), JSON.stringify({ open, crossDevice, takeover, expired }));
     console.log(`e2e database ${dbName} reset and seeded`);
   } finally {
     await db.$client.end();
