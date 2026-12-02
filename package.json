@@ -16,7 +16,8 @@
     "e2e": "pnpm --filter web e2e",
     "lint": "pnpm --filter web lint",
     "typecheck": "pnpm --filter web exec tsc --noEmit && pnpm --filter @fend/db exec tsc --noEmit",
-    "build": "pnpm --filter web build"
+    "build": "pnpm --filter web build",
+    "docker:check": "sh scripts/docker-check.sh"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"
