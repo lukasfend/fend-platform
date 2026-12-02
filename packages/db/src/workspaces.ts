@@ -52,6 +52,20 @@ export async function createPersonalWorkspace(db: Db, userId: string): Promise<W
   });
 }
 
+/**
+ * Repair on demand: creates the personal workspace if the user has none (e.g. the sign-up follow-up
+ * step failed). The common case is one unlocked read; only a missing workspace takes the user-row lock.
+ */
+export async function ensurePersonalWorkspace(db: Db, userId: string): Promise<void> {
+  const [existing] = await db
+    .select({ id: workspace.id })
+    .from(workspace)
+    .innerJoin(membership, eq(membership.workspaceId, workspace.id))
+    .where(and(eq(membership.userId, userId), eq(workspace.kind, "personal")))
+    .limit(1);
+  if (!existing) await createPersonalWorkspace(db, userId);
+}
+
 export async function createGroup(db: Db, ownerId: string, name: string): Promise<Workspace> {
   const trimmed = name.trim();
   if (trimmed.length < 1 || trimmed.length > 60) throw new WorkspaceError("INVALID_NAME");

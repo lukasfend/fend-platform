@@ -60,6 +60,33 @@ test("link scanners: a plain GET of the mailed link neither logs in nor uses up 
   await expect(page.getByText("anna@fend.test")).toBeVisible();
 });
 
+test("konto repairs a missing personal workspace", async ({ page }) => {
+  const email = "anna@fend.test";
+  const db = createDb(process.env.DATABASE_URL_E2E ?? "postgres://postgres:postgres@localhost:5432/fend_e2e", { max: 1 });
+  try {
+    const [{ id }] = await db.$client<{ id: string }[]>`SELECT id FROM "user" WHERE email = ${email}`;
+    const personal = () => db.$client`
+      SELECT w.id FROM workspace w JOIN membership m ON m.workspace_id = w.id
+      WHERE m.user_id = ${id} AND w.kind = 'personal' AND m.role = 'owner'`;
+    await db.$client`
+      DELETE FROM workspace WHERE id IN (SELECT workspace_id FROM membership WHERE user_id = ${id})`;
+    expect(await personal()).toHaveLength(0);
+
+    const since = new Date();
+    const earlier = await mailIdsTo(email);
+    await page.goto("/de/anmelden");
+    await page.getByLabel("E-Mail-Adresse").fill(email);
+    await page.getByRole("button", { name: "Login-Link senden" }).click();
+    await expect(page.getByText("Wir haben dir einen Login-Link geschickt.")).toBeVisible();
+    await openMagicLink(page, magicLinkIn(await mailText((await waitForMail(email, since, earlier)).ID)));
+    await expect(page).toHaveURL(/\/de\/konto$/);
+    await expect(page.getByText(email)).toBeVisible();
+    expect(await personal()).toHaveLength(1);
+  } finally {
+    await db.$client.end();
+  }
+});
+
 test("konto redirects to anmelden without a session", async ({ page }) => {
   await page.goto("/de/konto");
   await expect(page).toHaveURL(/\/de\/anmelden$/);

@@ -1,13 +1,14 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { withTestDb } from "../test/setup";
-import { membership } from "./schema";
+import { membership, workspace } from "./schema";
 import { seedUser } from "./seed";
 import {
   addMember,
   can,
   createGroup,
   createPersonalWorkspace,
+  ensurePersonalWorkspace,
   listWorkspaces,
   removeMember,
   setRole,
@@ -29,6 +30,19 @@ describe("workspaces", () => {
       expect(list).toHaveLength(1);
       expect(list[0]).toMatchObject({ kind: "personal", name: "Persönlich", role: "owner" });
       await createPersonalWorkspace(db, id); // idempotent
+      expect(await listWorkspaces(db, id)).toHaveLength(1);
+    }));
+
+  it("ensurePersonalWorkspace repairs a user without one, exactly once under parallel calls", () =>
+    withTestDb(async (db) => {
+      const { id } = await seedUser(db, { email: "repair@example.at" });
+      await db.delete(workspace); // e.g. the sign-up follow-up step failed
+      expect(await listWorkspaces(db, id)).toHaveLength(0);
+      await Promise.all([ensurePersonalWorkspace(db, id), ensurePersonalWorkspace(db, id)]);
+      const list = await listWorkspaces(db, id);
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ kind: "personal", role: "owner" });
+      await ensurePersonalWorkspace(db, id);
       expect(await listWorkspaces(db, id)).toHaveLength(1);
     }));
 
