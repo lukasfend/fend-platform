@@ -83,3 +83,4 @@ Final: Ruling: sign-out via server action (client signOut flaky before hydration
 Final: Ruling: daily new-key cap also on web_vital_daily — cost if wrong: none.
 Final: minor (deferred): session tokens stored plaintext (Better Auth default) — DB backup yields sessions ≤7 days; check Better Auth option for hashed session tokens next.
 Final: minor (deferred): beacon limit 60/min per IP may undercount behind hospital NAT; attacker can exhaust 500 new keys/day in ~9 min.
+Post-review: Ruling (owner): session tokens in plaintext accepted. Correction of "DB backup yields sessions": the session cookie is HMAC-signed with BETTER_AUTH_SECRET, so a DB backup alone gives no usable cookie; Better Auth 1.7.29 has no hashed-session option. Guarded by e2e "a session token taken from the DB … is no valid cookie without the signature"; runbook §4 says how to rotate the secret — cost if wrong: a leak of backup AND secret yields sessions ≤7 days.

@@ -46,6 +46,10 @@ Stand: 2026-12-02. Zielgruppe: Betreiber von fend.software.
 3. Trage den Bucket in Coolify unter „S3 Storages“ ein.
 4. Aktiviere in der PostgreSQL-Ressource „Scheduled Backups“: täglich 03:00, 14 Backups behalten, Ziel `fend-backups`.
 
+**Warnung:** Die Datenbank speichert Sitzungs-Tokens im Klartext (Better Auth hat keine Hash-Option). Ein Token allein ist kein gültiger Cookie: Der Cookie ist mit `BETTER_AUTH_SECRET` signiert.
+1. Lege `BETTER_AUTH_SECRET` nie in den Bucket `fend-backups` und nie in ein anderes Backup der Datenbank.
+2. Verdacht auf ein geleaktes Backup und Secret: Erzeuge ein neues Secret (`openssl rand -hex 32`), trage es in Coolify ein und deploye neu. Alle Sitzungen sind dann ungültig. Alle Nutzer:innen melden sich neu an.
+
 ## 5. E-Mail-Versand
 
 1. Wähle einen EU-Anbieter für Transaktions-Mails mit SMTP-Zugang und einer Gratis- oder Günstig-Stufe.
