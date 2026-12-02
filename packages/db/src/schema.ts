@@ -87,6 +87,8 @@ export const invitation = pgTable("invitation", {
   claimedEmail: text("claimed_email"),
   claimedAt: timestamp("claimed_at", { withTimezone: true }),
   redeemedById: text("redeemed_by_id").references(() => user.id, { onDelete: "set null" }),
+  // Not a foreign key: survives deletion of the redeeming user, so single use and quota stay intact.
+  redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
 });
 
 export type User = typeof user.$inferSelect;

@@ -15,6 +15,13 @@
       "when": 1796229444213,
       "tag": "0001_auth_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796232067606,
+      "tag": "0002_invitation_redeemed_at",
+      "breakpoints": true
     }
   ]
 }

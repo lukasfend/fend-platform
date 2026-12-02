@@ -32,7 +32,7 @@ export function hashInviteCode(code: string): string {
 function countedFor(inviterId: string, now: Date) {
   return and(
     eq(invitation.invitedById, inviterId),
-    or(isNotNull(invitation.redeemedById), gt(invitation.expiresAt, now)),
+    or(isNotNull(invitation.redeemedAt), gt(invitation.expiresAt, now)),
   );
 }
 
@@ -72,7 +72,7 @@ export async function createInvite(
 
 /** Whether a claim (sign-up in progress or done) still blocks the code. */
 async function isClaimed(db: Conn, row: InvitationRow, now: Date): Promise<boolean> {
-  if (row.redeemedById) return true;
+  if (row.redeemedAt) return true;
   if (!row.claimedAt || !row.claimedEmail) return false;
   if (now.getTime() - row.claimedAt.getTime() <= CLAIM_STALE_MS) return true;
   // Stale claim: crash recovery frees it, unless the user was created and only completeInvite failed.
@@ -119,14 +119,14 @@ export async function completeInvite(db: Db, email: string, userId: string): Pro
   const [row] = await db
     .select({ id: invitation.id })
     .from(invitation)
-    .where(and(eq(invitation.claimedEmail, normaliseEmail(email)), isNull(invitation.redeemedById)))
+    .where(and(eq(invitation.claimedEmail, normaliseEmail(email)), isNull(invitation.redeemedAt)))
     .orderBy(desc(invitation.claimedAt))
     .limit(1);
   if (!row) return;
   await db
     .update(invitation)
-    .set({ redeemedById: userId })
-    .where(and(eq(invitation.id, row.id), isNull(invitation.redeemedById)));
+    .set({ redeemedById: userId, redeemedAt: new Date() })
+    .where(and(eq(invitation.id, row.id), isNull(invitation.redeemedAt)));
 }
 
 export async function remainingInvites(db: Db, userId: string): Promise<number | "unlimited"> {

@@ -10,7 +10,7 @@ import {
   InviteError,
   remainingInvites,
 } from "./invites";
-import { invitation } from "./schema";
+import { invitation, user } from "./schema";
 import { seedUser } from "./seed";
 
 const expectCode = async (p: Promise<unknown>, code: string) => {
@@ -69,6 +69,22 @@ describe("invites", () => {
       await claimInvite(db, code, "new@x.at");
       const n = await seedUser(db, { email: "new@x.at" });
       await completeInvite(db, "new@x.at", n.id);
+      await db.update(invitation).set({ expiresAt: new Date(Date.now() - 1000) });
+      expect(await remainingInvites(db, u.id)).toBe(2);
+    }));
+
+  it("keeps a redeemed invite USED and counted after the redeeming user is deleted", () =>
+    withTestDb(async (db) => {
+      const u = await seedUser(db, { email: "u@x.at" });
+      const { code } = await createInvite(db, u.id);
+      await claimInvite(db, code, "gone@x.at");
+      const n = await seedUser(db, { email: "gone@x.at" });
+      await completeInvite(db, "gone@x.at", n.id);
+      await db.delete(user).where(eq(user.id, n.id));
+      const [row] = await db.select().from(invitation);
+      expect(row!.redeemedById).toBeNull();
+      expect(row!.redeemedAt).toBeInstanceOf(Date);
+      expect(await checkInvite(db, code)).toEqual({ ok: false, reason: "USED" });
       await db.update(invitation).set({ expiresAt: new Date(Date.now() - 1000) });
       expect(await remainingInvites(db, u.id)).toBe(2);
     }));
