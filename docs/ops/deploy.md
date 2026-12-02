@@ -68,7 +68,8 @@ Stand: 2026-12-02. Zielgruppe: Betreiber von fend.software.
 | `BETTER_AUTH_SECRET` | Ergebnis von `openssl rand -hex 32` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | vom Mail-Anbieter |
 | `MAIL_FROM` | `Fend <login@fend.software>` |
-| `APP_VERSION` | optional, z. B. Git-Commit (Anzeige im Admin-Cockpit) |
+| `APP_VERSION` | optional, z. B. Git-Commit (Anzeige im Admin-Cockpit); auch als Build-Argument möglich |
+| `COOLIFY_URL` | optional, `https://…` deiner Coolify-Oberfläche (Link im Admin-Cockpit) |
 
 **Warnung:** Ein falscher Wert lässt die App mit Fehler 500 antworten. Der Health Check schlägt dann fehl. Coolify behält in diesem Fall die alte Version.
 

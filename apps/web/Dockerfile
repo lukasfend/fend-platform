@@ -26,6 +26,9 @@ RUN pnpm exec esbuild packages/db/src/migrate.ts --bundle --platform=node --form
  && cp -r packages/db/migrations /out/db/migrations
 
 FROM ${NODE_IMAGE} AS runner
+# Shown in the admin cockpit; Coolify can pass the Git commit as build arg.
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
 RUN addgroup -S -g 1001 fend && adduser -S -u 1001 -G fend fend
