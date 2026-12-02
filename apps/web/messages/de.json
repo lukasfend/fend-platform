@@ -96,5 +96,16 @@
     "NOT_MEMBER": "Diese Person ist kein Mitglied.",
     "PERSONAL": "Den persönlichen Bereich kannst du nicht teilen.",
     "UNKNOWN": "Etwas ist schiefgegangen. Versuch es noch einmal."
+  },
+  "footer": {
+    "imprint": "Impressum",
+    "privacy": "Datenschutz",
+    "terms": "Nutzungsbedingungen",
+    "nav": "Rechtliches"
+  },
+  "notFound": {
+    "title": "Seite nicht gefunden",
+    "text": "Diese Seite gibt es nicht oder nicht mehr. Prüfen Sie die Adresse oder starten Sie auf der Startseite.",
+    "home": "Zur Startseite"
   }
 }

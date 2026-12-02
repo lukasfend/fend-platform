@@ -1,13 +1,14 @@
 import createMiddleware from "next-intl/middleware";
-import type { NextRequest } from "next/server";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { routing } from "./i18n/routing";
+import { buildCsp, createNonce } from "./lib/csp";
 
 export const intlMiddleware = createMiddleware(routing);
 
 const LOCALE_RE = /^\/([a-z]{2})(?=\/|$)/;
 
-export function proxy(request: NextRequest) {
+/** Locale routing for page URLs (everything outside /api, /admin and /_next). */
+function routeLocale(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
   const m = pathname.match(LOCALE_RE);
   // Two-letter prefix that is not an active locale (e.g. /en/konto) → /de/konto
@@ -18,6 +19,28 @@ export function proxy(request: NextRequest) {
   return intlMiddleware(request);
 }
 
+// /_next/* besides static and image (e.g. the dev HMR socket) must never get a locale prefix either.
+const isUnlocalised = (pathname: string) => /^\/(api|admin|_next)(\/|$)/.test(pathname);
+
+/**
+ * Per-request nonce CSP. Next.js reads the nonce from the request's Content-Security-Policy header and puts
+ * it on its own scripts; layouts read `x-nonce` for next-themes' inline script.
+ */
+export function proxy(request: NextRequest) {
+  const nonce = createNonce();
+  const csp = buildCsp(nonce, { dev: process.env.NODE_ENV !== "production" });
+  const headers = new Headers(request.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("Content-Security-Policy", csp);
+
+  const response = isUnlocalised(request.nextUrl.pathname)
+    ? NextResponse.next({ request: { headers } })
+    : routeLocale(new NextRequest(request, { headers }));
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
+}
+
 export const config = {
-  matcher: ["/((?!api|admin|_next|_vercel|.*\\..*).*)"],
+  // Everything except build assets, image optimisation and files with an extension (favicon.ico, …).
+  matcher: ["/((?!_next/static|_next/image|_vercel|.*\\..*).*)"],
 };

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { ThemeProvider } from "next-themes";
+import { headers } from "next/headers";
 import { AdminNav } from "./admin-nav";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -13,10 +14,11 @@ export const metadata: Metadata = { title: "Fend Admin", robots: { index: false,
 // The admin area is operator-only and German-only, so it lives outside [locale].
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user } = await requireAdmin();
+  const nonce = (await headers()).get("x-nonce") ?? undefined; // CSP nonce for next-themes' inline script
   return (
     <html lang="de" className={`${fontClassName} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-full">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem nonce={nonce}>
           <NextIntlClientProvider locale="de" messages={messages}>
             <div className="flex min-h-screen flex-col md:flex-row">
               <aside className="bg-muted/40 flex flex-col gap-4 border-b p-4 md:w-56 md:border-r md:border-b-0">
