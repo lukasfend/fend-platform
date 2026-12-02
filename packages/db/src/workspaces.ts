@@ -92,7 +92,7 @@ export async function createGroup(db: Db, ownerId: string, name: string): Promis
  * read blocks on the uncommitted delete and re-checks the row after it commits.
  */
 async function assertManageableGroup(tx: Tx, actorId: string, workspaceId: string) {
-  const [ws] = await tx.select().from(workspace).where(eq(workspace.id, workspaceId)).for("update");
+  const [ws] = await tx.select().from(workspace).where(eq(workspace.id, workspaceId)).for("no key update"); // serialises mutators without blocking FK inserts (documents)
   if (!ws) throw new WorkspaceError("FORBIDDEN");
   if ((await roleOf(tx, actorId, workspaceId, "update")) !== "owner") throw new WorkspaceError("FORBIDDEN");
   if (ws.kind === "personal") throw new WorkspaceError("PERSONAL");
