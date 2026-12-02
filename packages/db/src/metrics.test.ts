@@ -101,11 +101,35 @@ describe("metrics recording", () => {
 
   it("truncates error messages to 500 chars", () =>
     withTestDb(async (db) => {
-      await recordError(db, { path: "/de", kind: "render", message: "x".repeat(900), digest: "123" });
+      // Spaces keep the input from looking like a token (those are redacted, see below).
+      await recordError(db, { path: "/de", kind: "render", message: "x ".repeat(450), digest: "123" });
       const perf = await getPerformance(db, 7);
       expect(perf.recentErrors).toHaveLength(1);
       expect(perf.recentErrors[0]!.message).toHaveLength(500);
       expect(perf.recentErrors[0]!.at).toBeInstanceOf(Date);
+    }));
+
+  it("redacts email addresses and long token-like strings before storing", () =>
+    withTestDb(async (db) => {
+      const token = "aB3_dE6-gH9iJ2kL5mN8oP1qR4sT7uV0";
+      await recordError(db, {
+        path: "/de",
+        kind: "render",
+        message: `User Anna.Muster+x@Example.at failed: token=${token} (id short_123, ok)`,
+      });
+      const [row] = await db.$client<{ message: string }[]>`SELECT message FROM error_event`;
+      expect(row!.message).toBe("User [email] failed: token=[redacted] (id short_123, ok)");
+      expect(row!.message).not.toContain("Example.at");
+      expect(row!.message).not.toContain(token.slice(0, 10));
+    }));
+
+  it("redacts before truncating, so no token fragment survives the 500-char cut", () =>
+    withTestDb(async (db) => {
+      const message = `${"a ".repeat(245)}${"Z".repeat(40)}`;
+      await recordError(db, { path: "/de", kind: "render", message });
+      const [row] = await db.$client<{ message: string }[]>`SELECT message FROM error_event`;
+      expect(row!.message.endsWith("[redacted]")).toBe(true);
+      expect(row!.message).not.toContain("ZZ");
     }));
 
   it("pruneMetrics deletes a 31-day-old error and keeps a 29-day-old one", () =>

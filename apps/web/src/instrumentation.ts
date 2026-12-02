@@ -11,8 +11,8 @@ export async function register(): Promise<void> {
 
 /**
  * Stores server errors for the admin performance page (error_event, kept 30 days). Only the scrubbed path
- * (no query string: it can carry magic-link tokens), the route type, the message (≤ 500 chars) and the
- * digest are kept; headers are never stored. Must never throw.
+ * (no query string: it can carry magic-link tokens), the route type, the message (emails and tokens
+ * redacted, ≤ 500 chars) and the digest are kept; headers are never stored. Must never throw.
  */
 export const onRequestError: Instrumentation.onRequestError = async (err, request, context) => {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;

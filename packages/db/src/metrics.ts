@@ -189,13 +189,24 @@ export async function recordWebVital(
 
 export const MAX_ERROR_MESSAGE = 500;
 
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+/** Session tokens, magic-link tokens, invite codes, API keys: 24+ chars of [A-Za-z0-9_-]. */
+const TOKEN_RE = /[A-Za-z0-9_-]{24,}/g;
+
+/** Replaces email addresses with "[email]" and long token-like strings with "[redacted]". */
+export function redactSecrets(message: string): string {
+  return message.replace(EMAIL_RE, "[email]").replace(TOKEN_RE, "[redacted]");
+}
+
+/** Stores a server error. The message is redacted first, then cut to 500 chars (no fragment survives). */
 export async function recordError(
   db: Db,
   input: { path: string; kind: string; message: string; digest?: string },
 ): Promise<void> {
+  const message = redactSecrets(input.message).slice(0, MAX_ERROR_MESSAGE);
   await db.$client`
     INSERT INTO error_event (path, kind, message, digest)
-    VALUES (${input.path.slice(0, MAX_PATH)}, ${input.kind.slice(0, 50)}, ${input.message.slice(0, MAX_ERROR_MESSAGE)},
+    VALUES (${input.path.slice(0, MAX_PATH)}, ${input.kind.slice(0, 50)}, ${message},
       ${input.digest?.slice(0, 100) ?? null})`;
 }
 
