@@ -19,6 +19,15 @@ function routeLocale(request: NextRequest): NextResponse {
   return intlMiddleware(request);
 }
 
+function isDecodable(pathname: string): boolean {
+  try {
+    decodeURIComponent(pathname);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // /_next/* besides static and image (e.g. the dev HMR socket) must never get a locale prefix either.
 const isUnlocalised = (pathname: string) => /^\/(api|admin|_next)(\/|$)/.test(pathname);
 
@@ -32,6 +41,11 @@ export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.set("x-nonce", nonce);
   headers.set("Content-Security-Policy", csp);
+
+  // Malformed percent-encoding (/%ZZ) made next-intl throw a URIError → 500 in production. Answer 400.
+  if (!isDecodable(request.nextUrl.pathname)) {
+    return new NextResponse("Bad Request", { status: 400, headers: { "Content-Security-Policy": csp } });
+  }
 
   const response = isUnlocalised(request.nextUrl.pathname)
     ? NextResponse.next({ request: { headers } })
