@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createDb, type Db } from "@fend/db";
 import { runMigrations } from "@fend/db/migrate";
 import { adminClient, urlFor } from "@fend/db/test";
-import { toDay } from "@fend/db";
+import { OVERFLOW_KEY, toDay } from "@fend/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A dedicated, freshly migrated database for this file (never the dev or e2e DB).
@@ -141,26 +141,26 @@ describe("POST /api/v", () => {
     expect(await pageViews()).toHaveLength(1);
   });
 
-  it("records at most 60 beacons per minute and client IP", async () => {
-    for (let i = 0; i < 61; i++) expect((await POST(beacon(PV))).status).toBe(204);
-    expect((await pageViews())[0]).toMatchObject({ views: 60 });
+  it("records at most 300 beacons per minute and client IP", async () => {
+    for (let i = 0; i < 301; i++) expect((await POST(beacon(PV))).status).toBe(204);
+    expect((await pageViews())[0]).toMatchObject({ views: 300 });
     await POST(beacon(PV, { "x-real-ip": "203.0.113.99" })); // another client has its own budget
-    expect((await pageViews())[0]).toMatchObject({ views: 61 });
+    expect((await pageViews())[0]).toMatchObject({ views: 301 });
   });
 
   it("without X-Real-Ip: no limit in development, one shared bucket in production", async () => {
-    for (let i = 0; i < 61; i++) await POST(beacon(PV, { "x-real-ip": null }));
-    expect((await pageViews())[0]).toMatchObject({ views: 61 });
+    for (let i = 0; i < 301; i++) await POST(beacon(PV, { "x-real-ip": null }));
+    expect((await pageViews())[0]).toMatchObject({ views: 301 });
     vi.stubEnv("NODE_ENV", "production");
     try {
-      for (let i = 0; i < 61; i++) await POST(beacon(PV, { "x-real-ip": null }));
+      for (let i = 0; i < 301; i++) await POST(beacon(PV, { "x-real-ip": null }));
     } finally {
       vi.unstubAllEnvs();
     }
-    expect((await pageViews())[0]).toMatchObject({ views: 121 });
+    expect((await pageViews())[0]).toMatchObject({ views: 601 });
   });
 
-  it("stops creating new rows after 500 distinct keys per day", async () => {
+  it("counts new keys beyond the 500-key cap under (andere)", async () => {
     const day = toDay(new Date());
     await db.$client`
       INSERT INTO page_view_daily (day, path, referrer_host, device, views)
@@ -168,8 +168,9 @@ describe("POST /api/v", () => {
     await POST(beacon(JSON.stringify({ t: "pv", p: "/de/neu" })));
     await POST(beacon(JSON.stringify({ t: "pv", p: "/de/p1", r: "https://evil.example/" })));
     await POST(beacon(JSON.stringify({ t: "pv", p: "/de/p1" })));
-    const rows = await db.$client<{ n: number; p1: number }[]>`
-      SELECT count(*)::int AS n, sum(views) FILTER (WHERE path = '/de/p1')::int AS p1 FROM page_view_daily`;
-    expect([...rows]).toEqual([{ n: 500, p1: 2 }]);
+    const rows = await db.$client<{ n: number; p1: number; overflow: number }[]>`
+      SELECT count(*)::int AS n, sum(views) FILTER (WHERE path = '/de/p1')::int AS p1,
+        sum(views) FILTER (WHERE path = ${OVERFLOW_KEY})::int AS overflow FROM page_view_daily`;
+    expect([...rows]).toEqual([{ n: 501, p1: 2, overflow: 2 }]);
   });
 });

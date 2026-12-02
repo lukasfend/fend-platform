@@ -19,8 +19,11 @@ const MAX_BODY_BYTES = 1024;
 /** How often this process asks the DB whether the daily prune is due (the DB guard itself is 24 h). */
 const PRUNE_CHECK_MS = 60 * 60 * 1000;
 let lastPruneCheck = 0;
-/** Per client IP (from Traefik's X-Real-Ip, held in RAM for one minute, never stored). */
-const limiter = createRateLimiter({ max: 60, windowMs: 60_000 });
+/**
+ * Per client IP (from Traefik's X-Real-Ip, held in RAM for one minute, never stored). One page view sends up
+ * to 5 beacons, so 300/min allows about 60 page views per minute per IP (e.g. behind a hospital NAT).
+ */
+const limiter = createRateLimiter({ max: 300, windowMs: 60_000 });
 
 /**
  * Only our own pages may report. Browsers send Sec-Fetch-Site on every request; older ones at least send

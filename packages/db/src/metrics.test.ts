@@ -13,6 +13,7 @@ import {
   pruneMetrics,
   recordError,
   MAX_NEW_KEYS_PER_DAY,
+  OVERFLOW_KEY,
   recordPageView,
   recordWebVital,
   toDay,
@@ -87,7 +88,7 @@ describe("metrics recording", () => {
       ]);
     }));
 
-  it("caps new (path, referrer_host) keys per day; existing keys still count", () =>
+  it("caps new (path, referrer_host) keys per day under an overflow key; existing keys still count", () =>
     withTestDb(async (db) => {
       const at = new Date("2026-12-01T10:00:00Z");
       const day = toDay(at);
@@ -101,15 +102,16 @@ describe("metrics recording", () => {
       await recordPageView(db, { path: "/de/new", referrerHost: "", device: "desktop", day: new Date("2026-12-02T10:00:00Z") });
       const rows = await db.$client<{ day: string; path: string; referrer_host: string; device: string; views: number }[]>`
         SELECT day::text, path, referrer_host, device, views FROM page_view_daily
-        WHERE path IN ('/de/new', '/de/p1') ORDER BY day, path, device`;
+        WHERE path IN ('/de/new', '/de/p1', ${OVERFLOW_KEY}) ORDER BY day, path, device`;
       expect([...rows]).toEqual([
+        { day: "2026-12-01", path: OVERFLOW_KEY, referrer_host: OVERFLOW_KEY, device: "desktop", views: 2 },
         { day: "2026-12-01", path: "/de/p1", referrer_host: "", device: "desktop", views: 2 },
         { day: "2026-12-01", path: "/de/p1", referrer_host: "", device: "mobile", views: 1 },
         { day: "2026-12-02", path: "/de/new", referrer_host: "", device: "desktop", views: 1 },
       ]);
     }));
 
-  it("caps new web-vital paths per day; existing paths still count", () =>
+  it("caps new web-vital paths per day under an overflow path; existing paths still count", () =>
     withTestDb(async (db) => {
       const at = new Date("2026-12-01T10:00:00Z");
       const day = toDay(at);
@@ -120,8 +122,10 @@ describe("metrics recording", () => {
       await recordWebVital(db, { path: "/de/p1", metric: "LCP", value: 100, day: at });
       await recordWebVital(db, { path: "/de/p1", metric: "INP", value: 100, day: at });
       const rows = await db.$client<{ path: string; metric: string; samples: number }[]>`
-        SELECT path, metric::text, samples FROM web_vital_daily WHERE path IN ('/de/new', '/de/p1') ORDER BY path, metric`;
+        SELECT path, metric::text, samples FROM web_vital_daily
+        WHERE path IN ('/de/new', '/de/p1', ${OVERFLOW_KEY}) ORDER BY path, metric`;
       expect([...rows]).toEqual([
+        { path: OVERFLOW_KEY, metric: "LCP", samples: 1 },
         { path: "/de/p1", metric: "INP", samples: 1 },
         { path: "/de/p1", metric: "LCP", samples: 2 },
       ]);

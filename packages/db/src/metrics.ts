@@ -154,10 +154,15 @@ export function referrerHostOf(raw: string | undefined): string {
 // ---------------------------------------------------------------------------------------------------
 /**
  * The beacon is public, so its paths and referrer hosts are attacker-chosen. Each day accepts at most this
- * many distinct (path, referrer_host) page-view keys and distinct web-vital paths; beyond that only existing
- * keys are counted. Concurrent inserts can overshoot by a few rows (no lock); that is fine for a flood guard.
+ * many distinct (path, referrer_host) page-view keys and distinct web-vital paths. Once the cap is reached,
+ * new keys are not dropped: their views and samples are counted under OVERFLOW_KEY ("(andere)"), so real
+ * pages of that day still count. The overflow key itself always stays open. Concurrent inserts can overshoot
+ * by a few rows (no lock); that is fine for a flood guard.
  */
 export const MAX_NEW_KEYS_PER_DAY = 500;
+
+/** Bucket for paths, referrer hosts and web-vital paths beyond the daily key cap ("other" in German). */
+export const OVERFLOW_KEY = "(andere)";
 
 export async function recordPageView(
   db: Db,
@@ -165,13 +170,26 @@ export async function recordPageView(
 ): Promise<void> {
   const day = toDay(input.day ?? new Date());
   await db.$client`
-    INSERT INTO page_view_daily (day, path, referrer_host, device, views)
-    SELECT ${day}::date, ${input.path}::text, ${input.referrerHost}::text, ${input.device}::device_kind, 1
-    WHERE EXISTS (
+    WITH existing AS (
+      SELECT EXISTS (
         SELECT 1 FROM page_view_daily
-        WHERE day = ${day}::date AND path = ${input.path} AND referrer_host = ${input.referrerHost})
-      OR (SELECT count(*) FROM (SELECT DISTINCT path, referrer_host FROM page_view_daily WHERE day = ${day}::date) k)
-        < ${MAX_NEW_KEYS_PER_DAY}
+        WHERE day = ${day}::date AND path = ${input.path} AND referrer_host = ${input.referrerHost}
+      ) AS found
+    ),
+    keys AS (
+      SELECT count(*)::int AS n
+      FROM (SELECT DISTINCT path, referrer_host FROM page_view_daily WHERE day = ${day}::date) k
+    ),
+    target AS (
+      SELECT
+        CASE WHEN existing.found OR keys.n < ${MAX_NEW_KEYS_PER_DAY}
+          THEN ${input.path}::text ELSE ${OVERFLOW_KEY}::text END AS path,
+        CASE WHEN existing.found OR keys.n < ${MAX_NEW_KEYS_PER_DAY}
+          THEN ${input.referrerHost}::text ELSE ${OVERFLOW_KEY}::text END AS referrer_host
+      FROM existing, keys
+    )
+    INSERT INTO page_view_daily (day, path, referrer_host, device, views)
+    SELECT ${day}::date, path, referrer_host, ${input.device}::device_kind, 1 FROM target
     ON CONFLICT (day, path, referrer_host, device) DO UPDATE SET views = page_view_daily.views + 1`;
 }
 
@@ -187,11 +205,23 @@ export async function recordWebVital(
   const day = toDay(input.day ?? new Date());
   const idx = String(bucketIndex(input.metric, input.value));
   await db.$client`
+    WITH existing AS (
+      SELECT EXISTS (
+        SELECT 1 FROM web_vital_daily WHERE day = ${day}::date AND path = ${input.path}
+      ) AS found
+    ),
+    keys AS (
+      SELECT count(DISTINCT path)::int AS n FROM web_vital_daily WHERE day = ${day}::date
+    ),
+    target AS (
+      SELECT CASE WHEN existing.found OR keys.n < ${MAX_NEW_KEYS_PER_DAY}
+        THEN ${input.path}::text ELSE ${OVERFLOW_KEY}::text END AS path
+      FROM existing, keys
+    )
     INSERT INTO web_vital_daily (day, path, metric, samples, sum, p75_bucket)
-    SELECT ${day}::date, ${input.path}::text, ${input.metric}::web_vital_metric, 1, ${input.value}::double precision,
+    SELECT ${day}::date, path, ${input.metric}::web_vital_metric, 1, ${input.value}::double precision,
       jsonb_build_object(${idx}::text, 1)
-    WHERE EXISTS (SELECT 1 FROM web_vital_daily WHERE day = ${day}::date AND path = ${input.path})
-      OR (SELECT count(DISTINCT path) FROM web_vital_daily WHERE day = ${day}::date) < ${MAX_NEW_KEYS_PER_DAY}
+    FROM target
     ON CONFLICT (day, path, metric) DO UPDATE SET
       samples = web_vital_daily.samples + 1,
       sum = web_vital_daily.sum + excluded.sum,
