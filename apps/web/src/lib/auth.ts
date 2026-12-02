@@ -95,6 +95,13 @@ function createAuth() {
       }),
     },
     databaseHooks: {
+      session: {
+        create: {
+          // Better Auth stores the client IP and full user agent with every session by default. Fend keeps
+          // neither (privacy page). The IP is still read per request for rate limiting, just not stored.
+          before: async (data) => ({ data: { ...data, ipAddress: null, userAgent: null } }),
+        },
+      },
       user: {
         create: {
           // `ctx` is the endpoint context of the magic-link verify request (the click on the link), in any

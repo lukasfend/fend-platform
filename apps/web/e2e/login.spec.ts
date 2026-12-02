@@ -1,6 +1,6 @@
 import { createDb } from "@fend/db";
 import { expect, test } from "@playwright/test";
-import { countMailsAfter, magicLinkIn, mailIdsTo, mailText, openMagicLink, waitForMail } from "./helpers";
+import { countMailsAfter, loginAs, magicLinkIn, mailIdsTo, mailText, openMagicLink, waitForMail } from "./helpers";
 
 test("magic-link login with mixed-case email", async ({ page }) => {
   const since = new Date();
@@ -100,4 +100,24 @@ test("unknown email without invite: same confirmation, but no mail is sent", asy
   await page.getByRole("button", { name: "Login-Link senden" }).click();
   await expect(page.getByText("Wir haben dir einen Login-Link geschickt.")).toBeVisible();
   expect(await countMailsAfter(email, since)).toBe(0);
+});
+
+test("the session row stores neither IP address nor user agent", async ({ browser }) => {
+  // x-real-ip is the header the app trusts for the client IP (Traefik sets it in production).
+  const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "203.0.113.7" } });
+  const page = await context.newPage();
+  const db = createDb(process.env.DATABASE_URL_E2E ?? "postgres://postgres:postgres@localhost:5432/fend_e2e", { max: 1 });
+  try {
+    await loginAs(page, "anna@fend.test");
+    await expect(page).toHaveURL(/\/de\/konto$/);
+    const cookie = (await context.cookies()).find((c) => c.name.includes("session_token"));
+    expect(cookie).toBeDefined();
+    const token = decodeURIComponent(cookie!.value).split(".")[0]!;
+    const rows = await db.$client<{ ip_address: string | null; user_agent: string | null }[]>`
+      SELECT ip_address, user_agent FROM session WHERE token = ${token}`;
+    expect([...rows]).toEqual([{ ip_address: null, user_agent: null }]);
+  } finally {
+    await db.$client.end();
+    await context.close();
+  }
 });

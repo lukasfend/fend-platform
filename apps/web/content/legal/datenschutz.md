@@ -16,6 +16,19 @@ Fend setzt genau ein Cookie, und nur nach der Anmeldung: das Sitzungs-Cookie `be
 
 Die Wahl des Farbmodus (hell, dunkel, System) speichert Ihr Browser lokal (`localStorage`). Sie verlässt Ihr Gerät nicht.
 
+## Login und Sitzung
+
+Zum Anmelden senden wir Ihnen einen Login-Link per E-Mail. In der Datenbank liegt nur eine Prüfsumme (Hash) des Links, nie der Link selbst. Der Link ist 15 Minuten gültig.
+
+Nach der Anmeldung legt Fend eine Sitzung an. Gespeichert werden nur:
+
+- die Kennung Ihres Kontos,
+- eine zufällige Sitzungs-Kennung (Token); dieselbe Kennung steht, signiert, im Sitzungs-Cookie,
+- der Ablaufzeitpunkt,
+- der Zeitpunkt des Anlegens und der letzten Änderung.
+
+Nicht gespeichert werden Ihre IP-Adresse und die Kennung Ihres Browsers (User-Agent). Die IP-Adresse wird nur kurz im Arbeitsspeicher verwendet, um zu viele Anmeldeversuche zu bremsen. Beim Abmelden wird die Sitzung gelöscht.
+
 ## Statistik ohne Cookies
 
 Wir zählen Seitenaufrufe, um Fend zu verbessern. Die Zählung läuft ohne Cookies und ohne fremde Dienste, direkt auf unserem Server. Gespeichert werden nur Tages-Summen:
