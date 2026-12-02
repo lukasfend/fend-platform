@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { createDb } from "@fend/db";
+import { expect, test, type Page } from "@playwright/test";
 import { loginAs } from "./helpers";
 
 test("start page shows the EU badge and the three tools", async ({ page }) => {
@@ -39,4 +40,35 @@ test("account: invites count down, groups and members", async ({ page }) => {
 
   await group.getByRole("row").filter({ hasText: "anna@fend.test" }).getByRole("button", { name: "Entfernen" }).click();
   await expect(group.getByText("Eine Gruppe braucht mindestens eine:n Besitzer:in.")).toBeVisible();
+});
+
+const sessionCookie = async (page: Page) =>
+  (await page.context().cookies()).find((c) => c.name.includes("session_token"));
+
+test("sign out on /de/konto ends the session", async ({ page }) => {
+  await loginAs(page, "anna@fend.test");
+  await expect(page).toHaveURL(/\/de\/konto$/);
+  const token = decodeURIComponent((await sessionCookie(page))!.value).split(".")[0]!;
+  await page.getByRole("button", { name: "Abmelden" }).click();
+  await expect(page).toHaveURL(/\/de$/);
+  expect(await sessionCookie(page)).toBeUndefined();
+  await page.goto("/de/konto");
+  await expect(page).toHaveURL(/\/de\/anmelden$/);
+  const db = createDb(process.env.DATABASE_URL_E2E ?? "postgres://postgres:postgres@localhost:5432/fend_e2e", { max: 1 });
+  try {
+    expect(await db.$client`SELECT 1 FROM session WHERE token = ${token}`).toHaveLength(0); // deleted, not just the cookie
+  } finally {
+    await db.$client.end();
+  }
+});
+
+test("sign out in the admin sidebar ends the session", async ({ page }) => {
+  await loginAs(page, "admin@fend.test");
+  await page.goto("/admin");
+  await page.getByRole("complementary").getByRole("button", { name: "Abmelden" }).click();
+  await expect(page).toHaveURL(/\/de$/);
+  expect(await sessionCookie(page)).toBeUndefined();
+  await page.goto("/de/konto");
+  await expect(page).toHaveURL(/\/de\/anmelden$/);
+  expect((await page.goto("/admin"))?.status()).toBe(404);
 });

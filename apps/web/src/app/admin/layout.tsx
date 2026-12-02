@@ -4,6 +4,7 @@ import { ThemeProvider } from "next-themes";
 import { headers } from "next/headers";
 import { AdminNav } from "./admin-nav";
 import { Logo } from "@/components/logo";
+import { SignOutButton } from "@/components/sign-out-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { fontClassName } from "@/lib/fonts";
 import { requireAdmin } from "@/lib/session";
@@ -30,6 +31,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
                   <span className="truncate">{user.email}</span>
                   <ThemeToggle />
                 </div>
+                <SignOutButton className="w-full" />
               </aside>
               <main className="min-w-0 flex-1 p-6">{children}</main>
             </div>
