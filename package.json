@@ -1,0 +1,26 @@
+{
+  "name": "fend-platform",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "services:up": "docker compose -f docker-compose.dev.yml up -d",
+    "services:down": "docker compose -f docker-compose.dev.yml down",
+    "db:migrate": "node apps/web/scripts/with-env.mjs pnpm --filter @fend/db migrate",
+    "db:generate": "pnpm --filter @fend/db generate",
+    "admin:bootstrap": "pnpm --filter web admin:bootstrap",
+    "test": "node apps/web/scripts/with-env.mjs pnpm -r --if-present test",
+    "e2e": "node apps/web/scripts/with-env.mjs pnpm --filter web e2e",
+    "e2e:prod": "node apps/web/scripts/with-env.mjs pnpm --filter web exec playwright test -c playwright.prod.config.ts",
+    "lint": "pnpm --filter web lint",
+    "typecheck": "pnpm --filter web exec tsc --noEmit && pnpm --filter @fend/db exec tsc --noEmit",
+    "build": "pnpm --filter web build",
+    "docker:check": "sh scripts/docker-check.sh"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

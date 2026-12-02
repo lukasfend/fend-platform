@@ -1,0 +1,11 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: fend
+    ports: ["${FEND_PG_PORT:-5432}:5432"]
+    volumes: ["./scripts/init-dbs.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["8025:8025", "1025:1025"]

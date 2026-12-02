@@ -1,0 +1,111 @@
+{
+  "meta": {
+    "title": "Fend – Werkzeuge mit EU-Hosting",
+    "description": "Diagramme, Screenshots und Dienstpläne mit einem Account. Gehostet in Deutschland."
+  },
+  "home": {
+    "badge": "Gehostet in Deutschland · DSGVO-konform",
+    "title": "Werkzeuge für deine Arbeit.",
+    "titleMuted": "Daten bleiben in der EU.",
+    "lead": "Diagramme, Screenshots und Dienstpläne mit einem Account. Ohne Tracking, ohne Werbung.",
+    "cta": "Anmelden",
+    "tools": {
+      "flow": {
+        "name": "Flow",
+        "tag": "Bald",
+        "text": "Flowcharts und Diagramme. Vorlagen für Pflege und Medizin."
+      },
+      "shot": {
+        "name": "Shot",
+        "tag": "Bald",
+        "text": "Screenshot per Hotkey, Link sofort teilbar. Für Windows und macOS."
+      },
+      "plan": {
+        "name": "Plan",
+        "tag": "Geplant",
+        "text": "Dienstplan-Kalender. Mit Kolleg:innen in Gruppen teilen."
+      }
+    }
+  },
+  "login": {
+    "title": "Anmelden",
+    "intro": "Gib deine E-Mail-Adresse ein. Wir schicken dir einen Login-Link.",
+    "email": "E-Mail-Adresse",
+    "submit": "Login-Link senden",
+    "sending": "Wird gesendet …",
+    "sent": "Wir haben dir einen Login-Link geschickt.",
+    "sentHint": "Schau in dein Postfach. Der Link ist 15 Minuten gültig.",
+    "error": "Das hat nicht geklappt. Bitte versuche es noch einmal.",
+    "errorNoAccount": "Für diese E-Mail-Adresse gibt es noch kein Konto. Du brauchst eine Einladung.",
+    "errorInvalidLink": "Der Login-Link ist ungültig oder abgelaufen. Fordere einen neuen an.",
+    "confirmTitle": "Anmeldung bestätigen",
+    "confirmIntro": "Klicke auf den Knopf, um dich bei Fend anzumelden.",
+    "confirmButton": "Jetzt anmelden"
+  },
+  "account": {
+    "title": "Konto",
+    "signedInAs": "Angemeldet als",
+    "invitesTitle": "Einladungen",
+    "invitesLeft": "{count, plural, one {Noch # Einladung} other {Noch # Einladungen}}",
+    "invitesUnlimited": "Unbegrenzte Einladungen",
+    "createInvite": "Einladung erstellen",
+    "copyLink": "Link kopieren",
+    "copied": "Kopiert",
+    "inviteHint": "Der Link ist 14 Tage gültig und funktioniert einmal.",
+    "groupsLink": "Gruppen verwalten"
+  },
+  "invite": {
+    "title": "Du bist eingeladen",
+    "intro": "Gib deine E-Mail-Adresse ein. Wir schicken dir einen Login-Link, mit dem du dein Konto bei Fend anlegst.",
+    "invalidTitle": "Einladung",
+    "forEmail": "Die Einladung gilt für {email}.",
+    "NOT_FOUND": "Diese Einladung existiert nicht.",
+    "EXPIRED": "Diese Einladung ist abgelaufen.",
+    "USED": "Diese Einladung wurde schon verwendet.",
+    "EMAIL_MISMATCH": "Diese Einladung gilt für eine andere E-Mail-Adresse."
+  },
+  "nav": {
+    "tools": "Tools",
+    "account": "Konto",
+    "groups": "Gruppen",
+    "login": "Anmelden",
+    "logout": "Abmelden"
+  },
+  "groups": {
+    "title": "Gruppen",
+    "nameLabel": "Name der Gruppe",
+    "create": "Gruppe erstellen",
+    "emailLabel": "E-Mail-Adresse",
+    "roleLabel": "Rolle",
+    "add": "Hinzufügen",
+    "remove": "Entfernen",
+    "empty": "Du bist noch in keiner Gruppe.",
+    "roles": {
+      "owner": "Besitzer:in",
+      "editor": "Bearbeiter:in",
+      "viewer": "Betrachter:in"
+    }
+  },
+  "errors": {
+    "QUOTA_EXCEEDED": "Du hast keine Einladungen mehr.",
+    "USER_NOT_FOUND": "Zu dieser E-Mail gibt es noch keinen Account.",
+    "LAST_OWNER": "Eine Gruppe braucht mindestens eine:n Besitzer:in.",
+    "INVALID_NAME": "Der Name muss 1 bis 60 Zeichen lang sein.",
+    "FORBIDDEN": "Dafür fehlen dir die Rechte.",
+    "NOT_MEMBER": "Diese Person ist kein Mitglied.",
+    "PERSONAL": "Den persönlichen Bereich kannst du nicht teilen.",
+    "INVALID_EMAIL": "Bitte gib eine gültige E-Mail-Adresse ein.",
+    "UNKNOWN": "Etwas ist schiefgegangen. Versuch es noch einmal."
+  },
+  "footer": {
+    "imprint": "Impressum",
+    "privacy": "Datenschutz",
+    "terms": "Nutzungsbedingungen",
+    "nav": "Rechtliches"
+  },
+  "notFound": {
+    "title": "Seite nicht gefunden",
+    "text": "Diese Seite gibt es nicht oder nicht mehr. Prüfen Sie die Adresse oder starten Sie auf der Startseite.",
+    "home": "Zur Startseite"
+  }
+}

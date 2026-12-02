@@ -16,7 +16,7 @@
 
 - All hosting at EU companies only (Hetzner, Bunny, EU mail provider). No US SaaS in the data path.
 - No third-party requests from the browser: no Google Fonts, no analytics, no external script CDNs. Geist via the `geist` npm package.
-- Cookies: only the Better Auth session cookie and the short-lived `fend_invite` cookie (Task 6). Both `httpOnly`, `secure`, `sameSite=lax`. No locale cookie.
+- Cookies: only the Better Auth session cookie (`httpOnly`, `secure`, `sameSite=lax`). No invite cookie (invites are claimed by email, Task 6 fix), no locale cookie.
 - UI language German. Every page route lives under `/de/...`. Locales config: `['de']` active; `messages/en.json` exists with the same keys but is not routed.
 - Design tokens: shadcn/ui base colour **zinc**, font **Geist**, accent **#2563eb**, light + dark mode.
 - Roles: `owner`, `editor`, `viewer`. Platform role: `user`, `admin`.
@@ -258,6 +258,49 @@ fend-platform/
 - [ ] **Step 1: Write the failing e2e:** anonymous and `anna@fend.test` get 404 on `/admin`; admin sees the user table, sets Anna's quota to 5; Anna's account page then shows the new remaining count; quota 101 is rejected.
 - [ ] **Step 2:** Run → FAIL. Implement. Run → PASS.
 - [ ] **Step 3:** Commit `feat(web): admin area`.
+
+### Task 8b: Admin cockpit – metrics, analytics, performance, system
+
+Added 2026-12-02 on the operator's request („immer ein Admin-Interface mit vielen Infos über System, Metriken, User, Analytics, Performance“). Self-built, no extra services. No cookies, no IP addresses, no user agents stored. Only daily aggregates.
+
+**Files:**
+- Create: `packages/db/src/metrics.ts` (+ tables in `schema.ts`, migration)
+- Create: `apps/web/src/app/api/v/route.ts` (beacon), `apps/web/src/components/analytics-beacon.tsx`
+- Create: `apps/web/src/instrumentation.ts` (`onRequestError`)
+- Create: `apps/web/src/lib/system-stats.ts`
+- Create: `apps/web/src/app/admin/{nutzer,analytics,performance,system}/page.tsx`; modify `apps/web/src/app/admin/{layout.tsx,page.tsx}` (overview + sidebar)
+- Test: `packages/db/src/metrics.test.ts`, `apps/web/src/lib/system-stats.test.ts`, `apps/web/src/app/api/v/route.test.ts`, `apps/web/e2e/admin-cockpit.spec.ts`
+
+**Interfaces:**
+- Tables:
+  - `page_view_daily(day date, path text, referrer_host text default '', device 'desktop'|'mobile'|'tablet', views integer, pk(day,path,referrer_host,device))`
+  - `web_vital_daily(day date, path text, metric 'LCP'|'INP'|'CLS'|'TTFB', samples integer, sum double, p75_bucket jsonb)` – histogram buckets for p75; `pk(day,path,metric)`
+  - `error_event(id uuid pk, at timestamptz, path text, kind text, message text, digest text null)` – message truncated to 500 chars
+- `recordPageView(db, { path: string; referrerHost: string; device: Device; day?: Date }): Promise<void>` – upsert `views = views + 1`.
+- `recordWebVital(db, { path; metric; value: number })`, `recordError(db, { path; kind; message; digest? })`.
+- `normalisePath(raw: string): string | null` – strips query/hash, lowercases, replaces invite codes and UUIDs with `:code`/`:id`, max 200 chars, must start with `/de`; else `null` (not recorded).
+- `deviceFromUserAgent(ua: string): Device | 'bot'` – bots are not recorded.
+- `getOverview(db): Promise<{ users: { total; new7d; new30d }; activeSessions: number; invites: { created30d; redeemed30d; expiredUnused30d }; workspaces: { personal; groups }; }>`
+- `getAnalytics(db, days: 7|30|90)`: views per day, top 20 paths, top 10 referrer hosts, device split.
+- `getPerformance(db, days)`: p75 per metric per day, top 10 slowest paths (LCP p75), errors per day, last 50 errors.
+- `getSystemStats(): Promise<{ loadAvg: [n,n,n]; cpuCount; memory: { total; free }; disk: { total; free } ; uptimeSec; nodeVersion; appVersion; }>` (from `node:os`, `fs.statfs('/')`, env `APP_VERSION`).
+- `getDbStats(db)`: database size, row counts per table, open connections, Postgres version.
+- Retention job `pruneMetrics(db, now)`: `error_event` older than 30 days deleted; `page_view_daily`/`web_vital_daily` older than 25 months deleted. Called once per day from the beacon route (cheap guard: only if last run > 24 h, stored in a `meta` key-value row).
+- Beacon `POST /api/v` body `{ t: 'pv'|'wv'; p: string; r?: string; m?: Metric; v?: number }` (≤ 1 KB) → always `204`, never sets cookies; invalid input silently ignored. Client: `AnalyticsBeacon` in `[locale]/layout.tsx` sends `pv` on route change via `navigator.sendBeacon`, `wv` via Next `useReportWebVitals`. Respects `navigator.doNotTrack === '1'` and `globalPrivacyControl` (sends nothing).
+- Admin pages (German, shadcn Cards + charts via shadcn `chart` component):
+  - `/admin` Übersicht: KPI cards (Nutzer gesamt, neu 7/30 Tage, aktive Sessions, Einladungen, Gruppen), views last 30 days chart, errors last 7 days, system status badge (RAM/Disk > 85 % → Warnung).
+  - `/admin/nutzer`: user table from Task 8 plus last login, workspaces count, quota edit.
+  - `/admin/analytics`: range switch 7/30/90, charts and tables as in `getAnalytics`.
+  - `/admin/performance`: Web-Vitals p75 vs. thresholds (LCP 2.5 s, INP 200 ms, CLS 0.1, TTFB 0.8 s), slowest pages, error list.
+  - `/admin/system`: system and DB stats, app version, link to Coolify, backup note („Backups: Coolify, täglich 03:00“).
+
+- [ ] **Step 1: Write the failing db tests** (`metrics.test.ts`): two `recordPageView` for the same key → `views = 2`; `normalisePath('/de/einladung/AbC123?x=1')` → `/de/einladung/:code`; `normalisePath('https://evil/x')` → `null`; `deviceFromUserAgent` for an iPhone UA → `mobile`, Googlebot → `bot`; `pruneMetrics` deletes a 31-day-old error and keeps a 29-day-old one; `getOverview` counts with seeded users/invites.
+- [ ] **Step 2:** Run → FAIL. Implement. Run → PASS.
+- [ ] **Step 3: Write the failing route test**: POST valid `pv` → 204 and one row; 2 KB body → 204 and no row; response has no `Set-Cookie`; bot UA → no row. `system-stats.test.ts`: returns numbers > 0 for memory and disk.
+- [ ] **Step 4:** Run → FAIL. Implement beacon, `instrumentation.ts` (`onRequestError` → `recordError`), system stats. Run → PASS.
+- [ ] **Step 5: Write the failing e2e** `admin-cockpit.spec.ts`: anna visits `/de` twice → admin opens `/admin/analytics` → `/de` shows ≥ 2 views; `/admin/system` shows „Arbeitsspeicher“ and „Datenbank“; non-admin gets 404 on all `/admin/*` pages; with `doNotTrack` set no beacon request is sent.
+- [ ] **Step 6:** Run → FAIL. Build the pages. Run → PASS.
+- [ ] **Step 7:** Commit `feat: admin cockpit with metrics, analytics, performance, system`.
 
 ### Task 9: Legal pages, security headers, no third-party requests
 

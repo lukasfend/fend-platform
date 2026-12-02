@@ -1,0 +1,2 @@
+CREATE DATABASE fend_test;
+CREATE DATABASE fend_e2e;
