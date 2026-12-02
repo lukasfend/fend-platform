@@ -102,6 +102,27 @@ test("unknown email without invite: same confirmation, but no mail is sent", asy
   expect(await countMailsAfter(email, since)).toBe(0);
 });
 
+test("a session token taken from the DB (e.g. a leaked backup) is no valid cookie without the signature", async ({ browser }) => {
+  // Better Auth stores session tokens in plain text but signs the cookie with BETTER_AUTH_SECRET.
+  // This guards that property (e.g. against adding the bearer plugin, which accepts raw tokens).
+  const victim = await browser.newContext();
+  const attacker = await browser.newContext();
+  try {
+    const page = await victim.newPage();
+    await loginAs(page, "anna@fend.test");
+    await expect(page).toHaveURL(/\/de\/konto$/);
+    const cookie = (await victim.cookies()).find((c) => c.name.includes("session_token"))!;
+    const rawToken = decodeURIComponent(cookie.value).split(".")[0]!;
+    await attacker.addCookies([{ ...cookie, value: rawToken }]);
+    const probe = await attacker.newPage();
+    await probe.goto("/de/konto");
+    await expect(probe).toHaveURL(/\/de\/anmelden/);
+  } finally {
+    await victim.close();
+    await attacker.close();
+  }
+});
+
 test("the session row stores neither IP address nor user agent", async ({ browser }) => {
   // x-real-ip is the header the app trusts for the client IP (Traefik sets it in production).
   const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "203.0.113.7" } });
