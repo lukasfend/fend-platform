@@ -16,7 +16,7 @@
 
 - All hosting at EU companies only (Hetzner, Bunny, EU mail provider). No US SaaS in the data path.
 - No third-party requests from the browser: no Google Fonts, no analytics, no external script CDNs. Geist via the `geist` npm package.
-- Cookies: only the Better Auth session cookie and the short-lived `fend_invite` cookie (Task 6). Both `httpOnly`, `secure`, `sameSite=lax`. No locale cookie.
+- Cookies: only the Better Auth session cookie (`httpOnly`, `secure`, `sameSite=lax`). No invite cookie (invites are claimed by email, Task 6 fix), no locale cookie.
 - UI language German. Every page route lives under `/de/...`. Locales config: `['de']` active; `messages/en.json` exists with the same keys but is not routed.
 - Design tokens: shadcn/ui base colour **zinc**, font **Geist**, accent **#2563eb**, light + dark mode.
 - Roles: `owner`, `editor`, `viewer`. Platform role: `user`, `admin`.
