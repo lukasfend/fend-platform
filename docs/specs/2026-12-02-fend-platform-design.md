@@ -119,6 +119,14 @@ Preise recherchiert im Dez. 2026, netto. Vor Bestellung erneut prüfen.
 - **Größe beim Start:** ca. 20–50 eingeladene Nutzer, höchstens 10 gleichzeitig im Editor, Diagramme bis ca. 500 Knoten. Server-Last überwachen. Bei Bedarf Sync-Server auf eigenen Server verschieben.
 - **Schriften selbst hosten** (Geist über `next/font/local`). Kein Laden von Google Fonts.
 
+## 8b. Admin-Cockpit (Ergänzung vom 2026-12-02)
+
+- Entscheidung des Auftraggebers: Es gibt immer ein Admin-Interface mit vielen Infos über System, Metriken, Nutzer, Analytics und Performance.
+- Bauweise: selbst gebaut im Admin-Bereich, keine Zusatz-Tools.
+- Zeitpunkt: in Plan 1.
+- Datenschutz: keine Cookies, keine IP-Adressen, keine User-Agents gespeichert. Nur Tages-Summen pro Seite. „Do Not Track“ und „Global Privacy Control“ werden respektiert.
+- Aufbewahrung: Fehler 30 Tage, Statistiken 25 Monate.
+
 ## 9. Risiken
 
 - Hetzner-Sparpläne waren 2026 zeitweise nicht bestellbar. Verfügbarkeit vor Start prüfen.
