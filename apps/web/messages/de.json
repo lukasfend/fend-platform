@@ -94,6 +94,7 @@
     "FORBIDDEN": "Dafür fehlen dir die Rechte.",
     "NOT_MEMBER": "Diese Person ist kein Mitglied.",
     "PERSONAL": "Den persönlichen Bereich kannst du nicht teilen.",
+    "INVALID_EMAIL": "Bitte gib eine gültige E-Mail-Adresse ein.",
     "UNKNOWN": "Etwas ist schiefgegangen. Versuch es noch einmal."
   },
   "footer": {

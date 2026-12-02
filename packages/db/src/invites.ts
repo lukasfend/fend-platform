@@ -12,7 +12,10 @@ export const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 export const CLAIM_TTL_MS = 30 * 60 * 1000;
 
 export type InviteFailure = "NOT_FOUND" | "EXPIRED" | "USED" | "EMAIL_MISMATCH";
-export type InviteErrorCode = InviteFailure | "QUOTA_EXCEEDED";
+export type InviteErrorCode = InviteFailure | "QUOTA_EXCEEDED" | "INVALID_EMAIL";
+
+/** Conservative shape check (one @, a dot in the domain, no whitespace); zod's z.email() is stricter. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class InviteError extends Error {
   constructor(public readonly code: InviteErrorCode) {
@@ -48,6 +51,8 @@ export async function createInvite(
   inviterId: string,
   opts: { email?: string } = {},
 ): Promise<{ code: string; expiresAt: Date }> {
+  const email = opts.email ? normaliseEmail(opts.email) : null;
+  if (email !== null && !EMAIL_RE.test(email)) throw new InviteError("INVALID_EMAIL");
   return db.transaction(async (tx) => {
     // Lock the inviter so parallel calls see each other's inserts before counting.
     const [inviter] = await tx
@@ -64,7 +69,7 @@ export async function createInvite(
     const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
     await tx.insert(invitation).values({
       codeHash: hashInviteCode(code),
-      email: opts.email ? normaliseEmail(opts.email) : null,
+      email,
       invitedById: inviterId,
       expiresAt,
     });

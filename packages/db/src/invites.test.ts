@@ -136,6 +136,17 @@ describe("invites", () => {
       expect(await checkInvite(db, code)).toEqual({ ok: true, email: null });
     }));
 
+  it("rejects an invalid bound email and stores a normalised one", () =>
+    withTestDb(async (db) => {
+      const admin = await seedUser(db, { email: "admin@x.at", role: "admin" });
+      await expectCode(createInvite(db, admin.id, { email: "not-an-email" }), "INVALID_EMAIL");
+      expect(await db.select().from(invitation)).toHaveLength(0);
+      await createInvite(db, admin.id, { email: "  Anna@Example.at " });
+      const rows = await db.select().from(invitation);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.email).toBe("anna@example.at");
+    }));
+
   it("matches the invited email case-insensitively", () =>
     withTestDb(async (db) => {
       const u = await seedUser(db, { email: "u@x.at" });

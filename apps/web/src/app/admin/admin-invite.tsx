@@ -8,6 +8,7 @@ import { adminCreateInvite } from "./actions";
 export function AdminInvite() {
   const [email, setEmail] = useState("");
   const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
     <form
@@ -16,7 +17,17 @@ export function AdminInvite() {
         e.preventDefault();
         start(async () => {
           const r = await adminCreateInvite(email.trim() || undefined);
-          if (r.ok) setUrl(r.data.url);
+          if (r.ok) {
+            setUrl(r.data.url);
+            setError(null);
+          } else {
+            setUrl(null);
+            setError(
+              r.error === "INVALID_EMAIL"
+                ? "Bitte gib eine gültige E-Mail-Adresse ein."
+                : "Etwas ist schiefgegangen. Versuch es noch einmal.",
+            );
+          }
         });
       }}
     >
@@ -27,6 +38,11 @@ export function AdminInvite() {
       <Button type="submit" disabled={pending}>
         Einladung erstellen
       </Button>
+      {error && (
+        <p role="alert" className="text-destructive w-full text-sm">
+          {error}
+        </p>
+      )}
       {url && (
         <code data-testid="invite-link" className="bg-muted w-full rounded px-2 py-1 text-sm break-all">
           {url}
