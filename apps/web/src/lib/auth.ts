@@ -18,7 +18,6 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins/magic-link";
-import { z } from "zod";
 import { getDb } from "./db";
 import { env } from "./env";
 import { INVITE_COOKIE } from "./invite-cookie";
@@ -41,10 +40,16 @@ export function magicLinkMail(url: string) {
   };
 }
 
-/** A magic link may be sent to existing users, or to new emails carrying a valid invite cookie. */
+/**
+ * A magic link may be sent to existing users, or to new emails carrying a valid invite cookie.
+ * Both lookups always run, so the decision takes the same work for known and unknown emails.
+ */
 async function mayRequestLink(db: Db, email: string, inviteCode: string | null | undefined): Promise<boolean> {
-  if ((await findUserIdByEmail(db, email)) !== null) return true;
-  return !!inviteCode && (await checkInvite(db, inviteCode, email)).ok;
+  const [userId, invite] = await Promise.all([
+    findUserIdByEmail(db, email),
+    inviteCode ? checkInvite(db, inviteCode, email) : Promise.resolve({ ok: false as const }),
+  ]);
+  return userId !== null || invite.ok;
 }
 
 const signupNotAllowed = () =>
@@ -80,18 +85,13 @@ function createAuth() {
       ipAddress: { ipAddressHeaders: ["x-real-ip"] },
     },
     hooks: {
+      // Only normalises the email. The send decision lives in sendMagicLink, after the endpoint's own
+      // CSRF/origin checks and body validation, so those answer identically for known and unknown emails.
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/sign-in/magic-link") return;
-        const body = (ctx.body ?? {}) as Record<string, unknown>;
-        if (typeof body.email !== "string") return; // the endpoint's own validation answers
-        const email = normaliseEmail(body.email);
-        if (!z.email().safeParse(email).success) return;
-        if (!(await mayRequestLink(db, email, ctx.getCookie(INVITE_COOKIE)))) {
-          // Unknown email without a valid invite: answer exactly like a real send, without sending,
-          // so the response does not reveal whether an account exists (no enumeration).
-          return ctx.json({ status: true });
-        }
-        return { context: { body: { ...body, email } } };
+        const body = ctx.body as Record<string, unknown> | undefined;
+        if (!body || typeof body.email !== "string") return; // the endpoint's own validation answers
+        return { context: { body: { ...body, email: normaliseEmail(body.email) } } };
       }),
     },
     databaseHooks: {
@@ -128,10 +128,14 @@ function createAuth() {
         expiresIn: MAGIC_LINK_TTL_SECONDS,
         // Only a SHA-256 of the token is stored, so tokens in the DB (or a backup) cannot be used.
         storeToken: "hashed",
-        sendMagicLink: async ({ email, url }) => {
-          // Not awaited: SMTP takes far longer than the silent no-send branch in hooks.before, so an
-          // awaited send would let response time reveal whether an account exists. Failures are logged.
-          void sendMail({ to: normaliseEmail(email), ...magicLinkMail(url) }).catch((err: unknown) =>
+        sendMagicLink: async ({ email, url }, ctx) => {
+          // Runs after the endpoint stored the verification row. Unknown emails without a valid invite get
+          // the same response as a real send, without a mail (no account enumeration).
+          const to = normaliseEmail(email);
+          if (!(await mayRequestLink(db, to, ctx?.getCookie(INVITE_COOKIE)))) return;
+          // Not awaited: SMTP takes far longer than the silent no-send branch, so an awaited send would
+          // let response time reveal whether an account exists. Failures are logged.
+          void sendMail({ to, ...magicLinkMail(url) }).catch((err: unknown) =>
             console.error("[auth] magic-link mail failed", err),
           );
         },
