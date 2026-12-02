@@ -8,6 +8,7 @@ import { alternatesFor } from "@/i18n/alternates";
 import { fontClassName } from "@/lib/fonts";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { AnalyticsBeacon } from "@/components/analytics-beacon";
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -37,6 +38,7 @@ export default async function LocaleLayout({
             <SiteHeader />
             {children}
             <SiteFooter />
+            <AnalyticsBeacon />
           </NextIntlClientProvider>
         </ThemeProvider>
       </body>

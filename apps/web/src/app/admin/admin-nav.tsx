@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
 export const ADMIN_NAV = [
   { href: "/admin", label: "Übersicht" },
   { href: "/admin/nutzer", label: "Nutzer" },
+  { href: "/admin/analytics", label: "Analytics" },
+  { href: "/admin/performance", label: "Performance" },
+  { href: "/admin/system", label: "System" },
 ] as const;
 
 export function AdminNav() {

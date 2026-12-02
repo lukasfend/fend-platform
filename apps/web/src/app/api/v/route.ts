@@ -1,0 +1,95 @@
+import {
+  deviceFromUserAgent,
+  maybePruneMetrics,
+  METRICS,
+  normalisePath,
+  recordPageView,
+  recordWebVital,
+  referrerHostOf,
+  type Metric,
+} from "@fend/db";
+import { getDb } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+
+/** Beacon bodies are tiny ({ t, p, r?, m?, v? }); anything larger is not ours. */
+const MAX_BODY_BYTES = 1024;
+/** How often this process asks the DB whether the daily prune is due (the DB guard itself is 24 h). */
+const PRUNE_CHECK_MS = 60 * 60 * 1000;
+let lastPruneCheck = 0;
+
+/**
+ * Public, cookie-less analytics beacon. Always answers 204 with no body and no cookies; invalid input is
+ * ignored. Stores daily aggregates only: no IP address, no user agent (only its device class), no ids.
+ */
+export async function POST(request: Request): Promise<Response> {
+  try {
+    await handle(request);
+  } catch (e) {
+    console.error("beacon: failed to record", e instanceof Error ? e.message : e);
+  }
+  return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+}
+
+async function handle(request: Request): Promise<void> {
+  const device = deviceFromUserAgent(request.headers.get("user-agent") ?? "");
+  if (device === "bot") return;
+  const text = await readCapped(request, MAX_BODY_BYTES);
+  if (text === null) return;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return;
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return;
+  const { t, p, r, m, v } = body as Record<string, unknown>;
+  if (typeof p !== "string") return;
+  const path = normalisePath(p);
+  if (!path) return;
+
+  const db = getDb();
+  if (t === "pv") {
+    let referrerHost = referrerHostOf(typeof r === "string" ? r : undefined);
+    if (referrerHost === new URL(request.url).hostname.toLowerCase()) referrerHost = "";
+    await recordPageView(db, { path, referrerHost, device });
+  } else if (t === "wv") {
+    if (typeof m !== "string" || !(METRICS as readonly string[]).includes(m) || typeof v !== "number") return;
+    await recordWebVital(db, { path, metric: m as Metric, value: v });
+  } else {
+    return;
+  }
+
+  const now = Date.now();
+  if (now - lastPruneCheck > PRUNE_CHECK_MS) {
+    lastPruneCheck = now;
+    await maybePruneMetrics(db, new Date(now));
+  }
+}
+
+/** Reads the body as UTF-8, giving up (null) as soon as it exceeds `max` bytes. */
+async function readCapped(request: Request, max: number): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > max) return null;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) {
+    all.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}

@@ -1,5 +1,18 @@
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
@@ -89,6 +102,55 @@ export const invitation = pgTable("invitation", {
   redeemedById: text("redeemed_by_id").references(() => user.id, { onDelete: "set null" }),
   // Not a foreign key: survives deletion of the redeeming user, so single use and quota stay intact.
   redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
+});
+
+// ---- Admin cockpit metrics (Task 8b): daily aggregates only; no cookies, IPs or user agents are stored ----
+export const deviceKind = pgEnum("device_kind", ["desktop", "mobile", "tablet"]);
+export const webVitalMetric = pgEnum("web_vital_metric", ["LCP", "INP", "CLS", "TTFB"]);
+
+export const pageViewDaily = pgTable(
+  "page_view_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    path: text("path").notNull(),
+    referrerHost: text("referrer_host").notNull().default(""),
+    device: deviceKind("device").notNull(),
+    views: integer("views").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.path, t.referrerHost, t.device] })],
+);
+
+export const webVitalDaily = pgTable(
+  "web_vital_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    path: text("path").notNull(),
+    metric: webVitalMetric("metric").notNull(),
+    samples: integer("samples").notNull().default(0),
+    sum: doublePrecision("sum").notNull().default(0),
+    // Histogram: { "<bucket index>": count }, bucket edges in metrics.ts (BUCKET_EDGES).
+    p75Bucket: jsonb("p75_bucket").$type<Record<string, number>>().notNull().default({}),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.path, t.metric] })],
+);
+
+export const errorEvent = pgTable(
+  "error_event",
+  {
+    id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    path: text("path").notNull(),
+    kind: text("kind").notNull(),
+    message: text("message").notNull(),
+    digest: text("digest"),
+  },
+  (t) => [index("error_event_at_idx").on(t.at)],
+);
+
+/** Small key-value store for housekeeping state (e.g. when metrics were last pruned). */
+export const meta = pgTable("meta", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
 });
 
 export type User = typeof user.$inferSelect;

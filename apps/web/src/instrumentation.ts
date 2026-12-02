@@ -1,3 +1,5 @@
+import type { Instrumentation } from "next";
+
 /** Runs once when a Next.js server instance starts, before it handles requests. */
 export async function register(): Promise<void> {
   // env.ts is Node-only; `next build` runs without secrets (env stays lazy there, see lib/env.ts).
@@ -6,3 +8,26 @@ export async function register(): Promise<void> {
   const { parseEnv } = await import("./lib/env");
   parseEnv(process.env);
 }
+
+/**
+ * Stores server errors for the admin performance page (error_event, kept 30 days). Only the scrubbed path
+ * (no query string: it can carry magic-link tokens), the route type, the message (≤ 500 chars) and the
+ * digest are kept; headers are never stored. Must never throw.
+ */
+export const onRequestError: Instrumentation.onRequestError = async (err, request, context) => {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  try {
+    const [{ recordError, scrubPath }, { getDb }] = await Promise.all([import("@fend/db"), import("./lib/db")]);
+    const message = err instanceof Error ? err.message : String(err);
+    const digest =
+      typeof err === "object" && err !== null && "digest" in err && err.digest != null ? String(err.digest) : undefined;
+    await recordError(getDb(), {
+      path: scrubPath(request.path) ?? "?",
+      kind: context?.routeType ?? "unknown",
+      message: message || "(ohne Meldung)",
+      digest,
+    });
+  } catch (e) {
+    console.error("onRequestError: could not record error", e instanceof Error ? e.message : e);
+  }
+};

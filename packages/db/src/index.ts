@@ -5,3 +5,4 @@ export * from "./seed";
 export * from "./workspaces";
 export * from "./invites";
 export * from "./users";
+export * from "./metrics";
