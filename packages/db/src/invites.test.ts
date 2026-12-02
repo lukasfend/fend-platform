@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { withTestDb } from "../test/setup";
 import {
@@ -247,6 +247,38 @@ describe("invites", () => {
       await claimInvite(db, code, "new@x.at");
       const results = await Promise.all([redeemClaim(db, "new@x.at"), redeemClaim(db, "new@x.at")]);
       expect(results.filter((r) => r !== null)).toHaveLength(1);
+    }));
+
+  it("burns only one of two open claims for one email when redemptions race", () =>
+    withTestDb(async (db) => {
+      const admin = await seedUser(db, { email: "admin@x.at", role: "admin" });
+      const anna = await seedUser(db, { email: "anna@example.at" });
+      for (let loop = 0; loop < 5; loop++) {
+        const first = (await createInvite(db, admin.id)).code;
+        const second = (await createInvite(db, admin.id)).code;
+        await claimInvite(db, first, "anna@example.at");
+        await claimInvite(db, second, "anna@example.at");
+        const results = await Promise.all([
+          redeemClaim(db, "anna@example.at"),
+          redeemClaim(db, "anna@example.at"),
+        ]);
+        const used = results.filter((r) => r !== null);
+        expect(used, `loop ${loop}`).toHaveLength(1);
+        const both = await db
+          .select()
+          .from(invitation)
+          .where(or(eq(invitation.codeHash, hashInviteCode(first)), eq(invitation.codeHash, hashInviteCode(second))));
+        expect(both.filter((r) => r.redeemedAt !== null), `loop ${loop}`).toHaveLength(1);
+        expect(both.filter((r) => r.redeemedAt === null), `loop ${loop}`).toHaveLength(1);
+        expect(both.find((r) => r.redeemedAt === null)!.claimedEmail, `loop ${loop}`).toBe("anna@example.at");
+        // Finish the sign-up: completeInvite records the user and frees the other open claim.
+        await completeInvite(db, "anna@example.at", anna.id, used[0]!.invitationId);
+        const after = await db
+          .select()
+          .from(invitation)
+          .where(or(eq(invitation.codeHash, hashInviteCode(first)), eq(invitation.codeHash, hashInviteCode(second))));
+        expect(after.find((r) => r.redeemedAt === null)!.claimedEmail, `loop ${loop}`).toBeNull();
+      }
     }));
 
   it("does not redeem a claim whose invite expired before verification", () =>

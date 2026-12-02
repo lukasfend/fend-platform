@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, desc, eq, gt, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { normaliseEmail } from "./email";
 import { invitation, user } from "./schema";
@@ -144,15 +144,45 @@ export async function hasOpenClaim(db: Conn, email: string): Promise<boolean> {
 }
 
 /**
+ * How long a redemption counts as "in flight" after it marked an invite redeemed: the magic-link verify
+ * redeemed the invite but the user insert has not completed yet (`redeemedById` is still null). A second
+ * sign-up for the same email within this window gets null, so it cannot burn a second open claim. A
+ * failed user insert therefore blocks a retry of the same email for at most this window.
+ */
+const REDEMPTION_IN_FLIGHT_WINDOW_MS = 10 * 60 * 1000;
+
+/**
  * Called when a new user is about to be created (magic-link verify). Locks the newest open claim for
  * `email`, re-stamps `claimedAt` and marks it redeemed in the same statement, so two parallel sign-ups
  * cannot both pass on one invite. Returns null when no open claim exists. Use the returned `claimedAt`
  * as the new user's `createdAt`.
+ *
+ * Redemptions for one email are serialised with an advisory lock: a person can hold open claims on two
+ * invites for the same email, and without serialisation each parallel sign-up would redeem a different
+ * invite. While a redemption for this email is in flight (see REDEMPTION_IN_FLIGHT_WINDOW_MS), the call
+ * returns null; the other open claim is later freed by completeInvite.
  */
 export async function redeemClaim(db: Db, email: string): Promise<{ invitationId: string; claimedAt: Date } | null> {
   const target = normaliseEmail(email);
   return db.transaction(async (tx) => {
+    // One advisory lock per email; released when this transaction commits.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`redeem:${target}`}, 0))`);
     const now = new Date();
+    // A sign-up for this email is in flight: an invite was redeemed within the window but the user
+    // insert has not completed. Return null instead of burning a second invite for the same email.
+    const [inFlight] = await tx
+      .select({ id: invitation.id })
+      .from(invitation)
+      .where(
+        and(
+          eq(invitation.claimedEmail, target),
+          isNotNull(invitation.redeemedAt),
+          isNull(invitation.redeemedById),
+          gt(invitation.redeemedAt, new Date(now.getTime() - REDEMPTION_IN_FLIGHT_WINDOW_MS)),
+        ),
+      )
+      .limit(1);
+    if (inFlight) return null;
     const [row] = await tx
       .select({ id: invitation.id })
       .from(invitation)
