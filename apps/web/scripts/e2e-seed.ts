@@ -2,18 +2,20 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bootstrapAdmin, createDb, createInvite, hashInviteCode, seedUser } from "@fend/db";
 import { runMigrations } from "@fend/db/migrate";
+import { assertE2eDatabaseName, e2eDatabaseFromUrl } from "./e2e-guard";
 
 /** Migrates and resets the e2e database, then seeds the fixed e2e users and invites. Never touches another DB. */
 const url = process.env.DATABASE_URL_E2E ?? "postgres://postgres:postgres@localhost:5432/fend_e2e";
-const dbName = new URL(url).pathname.slice(1);
-if (!dbName.endsWith("_e2e")) {
-  throw new Error(`refusing to reset "${dbName}": e2e seed only runs against a database ending in _e2e`);
-}
+const dbName = e2eDatabaseFromUrl(url);
 
 // apps/web is CommonJS for tsx, so no top-level await.
 async function main() {
   const db = createDb(url, { max: 1 });
   try {
+    // Trust the server, not the URL: check where the connection actually landed before migrating or truncating.
+    const [{ name }] = await db.$client<{ name: string }[]>`SELECT current_database() AS name`;
+    assertE2eDatabaseName(name);
+
     await runMigrations(url);
     const tables = await db.$client<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;

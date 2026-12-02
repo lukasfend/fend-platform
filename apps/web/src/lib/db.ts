@@ -1,3 +1,4 @@
+import "server-only";
 import { createDb, type Db } from "@fend/db";
 import { env } from "./env";
 

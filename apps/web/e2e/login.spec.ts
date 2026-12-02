@@ -1,3 +1,4 @@
+import { createDb } from "@fend/db";
 import { expect, test } from "@playwright/test";
 import { countMailsAfter, magicLinkIn, mailText, waitForMail } from "./helpers";
 
@@ -14,6 +15,15 @@ test("magic-link login with mixed-case email", async ({ page }) => {
   expect(text).toContain("Der Link ist 15 Minuten gültig.");
 
   const link = magicLinkIn(text);
+  const token = new URL(link).searchParams.get("token")!;
+  const db = createDb(process.env.DATABASE_URL_E2E ?? "postgres://postgres:postgres@localhost:5432/fend_e2e", { max: 1 });
+  try {
+    // storeToken "hashed": the DB holds only a digest of the token, never the token itself.
+    const rows = await db.$client`SELECT 1 FROM verification WHERE identifier LIKE ${"%" + token + "%"}`;
+    expect(rows).toHaveLength(0);
+  } finally {
+    await db.$client.end();
+  }
 
   await page.goto(link);
   await expect(page).toHaveURL(/\/de\/konto$/);

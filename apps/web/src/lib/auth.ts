@@ -1,3 +1,4 @@
+import "server-only";
 import {
   account,
   checkInvite,
@@ -71,6 +72,13 @@ function createAuth() {
         inviteQuota: { type: "number", input: false, defaultValue: 3, required: false },
       },
     },
+    advanced: {
+      // Behind Coolify's Traefik every request comes from the proxy. Traefik overwrites X-Real-Ip with
+      // the peer address of each connection, so it is a single, client-proof value; keying rate limits
+      // on it gives every client its own bucket instead of one shared bucket for all logins.
+      // Only valid while the app is reachable through Traefik alone (no published container port).
+      ipAddress: { ipAddressHeaders: ["x-real-ip"] },
+    },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/sign-in/magic-link") return;
@@ -118,6 +126,8 @@ function createAuth() {
     plugins: [
       magicLink({
         expiresIn: MAGIC_LINK_TTL_SECONDS,
+        // Only a SHA-256 of the token is stored, so tokens in the DB (or a backup) cannot be used.
+        storeToken: "hashed",
         sendMagicLink: async ({ email, url }) => {
           // Not awaited: SMTP takes far longer than the silent no-send branch in hooks.before, so an
           // awaited send would let response time reveal whether an account exists. Failures are logged.
