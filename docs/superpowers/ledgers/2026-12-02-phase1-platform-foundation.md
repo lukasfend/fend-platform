@@ -57,3 +57,29 @@ Task 9: Ruling: proxy passes /_next/* through (dev HMR) besides /api,/admin; rem
 Task 9: Ruling: react-markdown with skipHtml for legal pages; theme-toggle hydration fix (pre-existing bug) separate commit.
 Task 9: Open: prod 404 HTML is empty until JS; /admin/<unknown> + /api/<unknown> served by static /_not-found whose scripts lack nonce. Dev log noise 'aborted' on /api.
 Task 9: complete (commits 45c14de..874955f, tests: pnpm --filter web test →              at least ~466ms faster with isolate: false — reuses workers across files instead of one per file)
+Final review: ready after fixes. Re-graded by effect: C1, I1–I4 → fix pass. Also re-graded to Important: M9 (runbook: operator cannot reach Coolify UI with ports 22/80/443 only → deploy blocked; wrong step ref), M10 (main CTA on public start page → 404). Others → minor (deferred).
+Final: Ruling: fix pass delegated to one implementer subagent with TDD per finding (controller context budget) — cost if wrong: none; controller verifies suites.
+Final: Ruling: M4 reviewer could not reproduce the nonce gap — Task 9 open note withdrawn.
+Final: minor (deferred): M1 two claims one email burn both invites
+Final: minor (deferred): M2 malformed percent-encoding 500 in prod
+Final: minor (deferred): M3 404 body empty without JS; /admin,/api English default
+Final: minor (deferred): M5 dotted paths skip proxy/CSP
+Final: minor (deferred): M6 admin 404 title enumerable
+Final: minor (deferred): M7 retention needs beacon traffic
+Final: minor (deferred): M8 redaction misses URL credentials
+Final: minor (deferred): M11 adminCreateInvite email unvalidated
+Final: minor (deferred): M12 authority before membership lock
+Final: minor (deferred): M13 instrumentation comment wrong
+Final: minor (deferred): M14 addMember reveals account existence (by plan)
+Final: minor (deferred): M15 e2e only against next dev
+Final: fixed C1 — docker:check clean-export build RED→GREEN, suite green.
+Final: fixed I1 — "protects the last owner" (self-downgrade via addMember) RED→GREEN.
+Final: fixed I2 — login.spec "session row stores neither IP nor UA" RED→GREEN; datenschutz „Login und Sitzung“.
+Final: fixed I3 — account.spec sign-out tests RED→GREEN.
+Final: fixed I4 — route tests (a)–(d), rate-limit unit, metrics cap db tests RED→GREEN.
+Final: fixed M9 (docs) and M10 — start-page test RED→GREEN.
+Final suites: db 49/49, web unit 37/37, e2e 42/42, lint+tsc clean, docker:check exit 0.
+Final: Ruling: sign-out via server action (client signOut flaky before hydration) — cost if wrong: none.
+Final: Ruling: daily new-key cap also on web_vital_daily — cost if wrong: none.
+Final: minor (deferred): session tokens stored plaintext (Better Auth default) — DB backup yields sessions ≤7 days; check Better Auth option for hashed session tokens next.
+Final: minor (deferred): beacon limit 60/min per IP may undercount behind hospital NAT; attacker can exhaust 500 new keys/day in ~9 min.
