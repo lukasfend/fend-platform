@@ -20,7 +20,7 @@ export function LoginForm({
 }: {
   locale: string;
   initialError?: string;
-  /** Runs before the link is requested (invite page: validates the invite and sets the invite cookie). */
+  /** Runs before the link is requested (invite page: claims the invite for the entered email). */
   beforeSend?: (email: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
 }) {
   const t = useTranslations("login");
