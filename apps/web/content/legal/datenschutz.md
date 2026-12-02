@@ -12,7 +12,7 @@ Fend läuft auf Servern in der EU. Die Seiten laden keine Inhalte von fremden Se
 
 ## Cookies
 
-Fend setzt genau ein Cookie, und nur nach der Anmeldung: das Sitzungs-Cookie `better-auth.session_token` (über HTTPS mit dem Präfix `__Secure-`). Es hält Sie angemeldet, ist für Skripte nicht lesbar (`HttpOnly`), wird nur verschlüsselt übertragen (`Secure`) und nicht an fremde Seiten gesendet (`SameSite=Lax`). Es läuft nach 7 Tagen ohne Nutzung ab und wird beim Abmelden gelöscht.
+Fend setzt genau ein Cookie, und nur nach der Anmeldung: das Sitzungs-Cookie `better-auth.session_token` (über HTTPS mit dem Präfix `__Secure-`). Es hält Sie angemeldet, ist für Skripte nicht lesbar (`HttpOnly`), wird nur verschlüsselt übertragen (`Secure`) und nicht an fremde Seiten gesendet (`SameSite=Lax`). Es läuft etwa 7 Tage nach der letzten Nutzung ab und wird beim Abmelden gelöscht.
 
 Die Wahl des Farbmodus (hell, dunkel, System) speichert Ihr Browser lokal (`localStorage`). Sie verlässt Ihr Gerät nicht.
 
