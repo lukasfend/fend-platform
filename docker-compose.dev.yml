@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: fend
-    ports: ["5432:5432"]
+    ports: ["${FEND_PG_PORT:-5432}:5432"]
     volumes: ["./scripts/init-dbs.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
   mailpit:
     image: axllent/mailpit:latest

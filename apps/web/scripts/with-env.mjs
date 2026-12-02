@@ -10,6 +10,7 @@ try {
 }
 
 const [cmd, ...args] = process.argv.slice(2);
-const child = spawn(cmd, args, { stdio: "inherit", env: process.env });
+// Windows: package bins are .cmd shims, which spawn only finds through a shell.
+const child = spawn(cmd, args, { stdio: "inherit", env: process.env, shell: process.platform === "win32" });
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
 child.on("exit", (code, signal) => (signal ? process.kill(process.pid, signal) : process.exit(code ?? 1)));
