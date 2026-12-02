@@ -1,6 +1,6 @@
 import { ensurePersonalWorkspace } from "@fend/db";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { auth } from "./auth";
 import { getDb } from "./db";
 
@@ -23,5 +23,12 @@ export async function requireUser(locale: string): Promise<AppSession> {
   const s = await getSession();
   if (!s) redirect(`/${locale}/anmelden`);
   await ensurePersonalWorkspace(getDb(), s.user.id);
+  return s;
+}
+
+/** Admin-only pages: anyone else (anonymous or non-admin) gets a plain 404 so the area stays hidden. */
+export async function requireAdmin(): Promise<AppSession> {
+  const s = await getSession();
+  if (!s || s.user.role !== "admin") notFound();
   return s;
 }

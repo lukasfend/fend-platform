@@ -38,7 +38,7 @@ function countedFor(inviterId: string, now: Date) {
   );
 }
 
-async function usedCount(db: Conn, inviterId: string, now: Date): Promise<number> {
+export async function usedCount(db: Conn, inviterId: string, now: Date): Promise<number> {
   const [row] = await db.select({ n: count() }).from(invitation).where(countedFor(inviterId, now));
   return row?.n ?? 0;
 }
