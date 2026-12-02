@@ -12,6 +12,7 @@ import {
   p75FromBuckets,
   pruneMetrics,
   recordError,
+  MAX_NEW_KEYS_PER_DAY,
   recordPageView,
   recordWebVital,
   toDay,
@@ -83,6 +84,46 @@ describe("metrics recording", () => {
       expect(rows).toEqual([
         { device: "desktop", views: 2 },
         { device: "mobile", views: 1 },
+      ]);
+    }));
+
+  it("caps new (path, referrer_host) keys per day; existing keys still count", () =>
+    withTestDb(async (db) => {
+      const at = new Date("2026-12-01T10:00:00Z");
+      const day = toDay(at);
+      await db.$client`
+        INSERT INTO page_view_daily (day, path, referrer_host, device, views)
+        SELECT ${day}::date, '/de/p' || i, '', 'desktop', 1 FROM generate_series(1, ${MAX_NEW_KEYS_PER_DAY}::int) i`;
+      await recordPageView(db, { path: "/de/new", referrerHost: "", device: "desktop", day: at });
+      await recordPageView(db, { path: "/de/p1", referrerHost: "evil.example", device: "desktop", day: at });
+      await recordPageView(db, { path: "/de/p1", referrerHost: "", device: "desktop", day: at });
+      await recordPageView(db, { path: "/de/p1", referrerHost: "", device: "mobile", day: at });
+      await recordPageView(db, { path: "/de/new", referrerHost: "", device: "desktop", day: new Date("2026-12-02T10:00:00Z") });
+      const rows = await db.$client<{ day: string; path: string; referrer_host: string; device: string; views: number }[]>`
+        SELECT day::text, path, referrer_host, device, views FROM page_view_daily
+        WHERE path IN ('/de/new', '/de/p1') ORDER BY day, path, device`;
+      expect([...rows]).toEqual([
+        { day: "2026-12-01", path: "/de/p1", referrer_host: "", device: "desktop", views: 2 },
+        { day: "2026-12-01", path: "/de/p1", referrer_host: "", device: "mobile", views: 1 },
+        { day: "2026-12-02", path: "/de/new", referrer_host: "", device: "desktop", views: 1 },
+      ]);
+    }));
+
+  it("caps new web-vital paths per day; existing paths still count", () =>
+    withTestDb(async (db) => {
+      const at = new Date("2026-12-01T10:00:00Z");
+      const day = toDay(at);
+      await db.$client`
+        INSERT INTO web_vital_daily (day, path, metric, samples, sum, p75_bucket)
+        SELECT ${day}::date, '/de/p' || i, 'LCP', 1, 100, '{"0":1}'::jsonb FROM generate_series(1, ${MAX_NEW_KEYS_PER_DAY}::int) i`;
+      await recordWebVital(db, { path: "/de/new", metric: "LCP", value: 100, day: at });
+      await recordWebVital(db, { path: "/de/p1", metric: "LCP", value: 100, day: at });
+      await recordWebVital(db, { path: "/de/p1", metric: "INP", value: 100, day: at });
+      const rows = await db.$client<{ path: string; metric: string; samples: number }[]>`
+        SELECT path, metric::text, samples FROM web_vital_daily WHERE path IN ('/de/new', '/de/p1') ORDER BY path, metric`;
+      expect([...rows]).toEqual([
+        { path: "/de/p1", metric: "INP", samples: 1 },
+        { path: "/de/p1", metric: "LCP", samples: 2 },
       ]);
     }));
 

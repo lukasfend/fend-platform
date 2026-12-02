@@ -9,6 +9,8 @@ import {
   type Metric,
 } from "@fend/db";
 import { getDb } from "@/lib/db";
+import { env } from "@/lib/env";
+import { createRateLimiter } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +19,44 @@ const MAX_BODY_BYTES = 1024;
 /** How often this process asks the DB whether the daily prune is due (the DB guard itself is 24 h). */
 const PRUNE_CHECK_MS = 60 * 60 * 1000;
 let lastPruneCheck = 0;
+/** Per client IP (from Traefik's X-Real-Ip, held in RAM for one minute, never stored). */
+const limiter = createRateLimiter({ max: 60, windowMs: 60_000 });
 
 /**
- * Public, cookie-less analytics beacon. Always answers 204 with no body and no cookies; invalid input is
- * ignored. Stores daily aggregates only: no IP address, no user agent (only its device class), no ids.
+ * Only our own pages may report. Browsers send Sec-Fetch-Site on every request; older ones at least send
+ * Origin on a POST. Anything else (other sites, scripts without these headers) is ignored.
+ */
+function isSameOrigin(headers: Headers): boolean {
+  const site = headers.get("sec-fetch-site");
+  if (site !== null) return site === "same-origin";
+  const origin = headers.get("origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === new URL(env.BETTER_AUTH_URL).host.toLowerCase();
+  } catch {
+    return false; // includes "Origin: null"
+  }
+}
+
+/** Do Not Track / Global Privacy Control: the page already sends nothing, the server also records nothing. */
+function optedOut(headers: Headers): boolean {
+  return headers.get("dnt") === "1" || headers.get("sec-gpc") === "1";
+}
+
+/**
+ * Traefik always sets X-Real-Ip in production. Without it (next dev, tests) the limit is skipped in
+ * development; in production all such requests share one bucket.
+ */
+function withinRateLimit(headers: Headers): boolean {
+  const ip = headers.get("x-real-ip");
+  if (!ip) return process.env.NODE_ENV !== "production" || limiter.allow("unknown");
+  return limiter.allow(ip);
+}
+
+/**
+ * Public, cookie-less analytics beacon. Always answers 204 with no body and no cookies; invalid input,
+ * cross-origin requests, DNT/GPC requests and requests over the per-IP limit are ignored. Stores daily
+ * aggregates only: no IP address, no user agent (only its device class), no ids.
  */
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -32,8 +68,11 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 async function handle(request: Request): Promise<void> {
+  // Order matters: rejected requests must not use up a client's budget.
+  if (!isSameOrigin(request.headers) || optedOut(request.headers)) return;
   const device = deviceFromUserAgent(request.headers.get("user-agent") ?? "");
   if (device === "bot") return;
+  if (!withinRateLimit(request.headers)) return;
   const text = await readCapped(request, MAX_BODY_BYTES);
   if (text === null) return;
   let body: unknown;

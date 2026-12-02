@@ -40,7 +40,9 @@ Wir zählen Seitenaufrufe, um Fend zu verbessern. Die Zählung läuft ohne Cooki
 
 Nicht gespeichert werden: Cookies oder andere Kennungen, IP-Adressen und die Kennung Ihres Browsers (User-Agent). Einzelne Besuche lassen sich deshalb keiner Person zuordnen.
 
-Wenn Ihr Browser „Do Not Track“ oder „Global Privacy Control“ meldet, sendet die Seite gar keine Statistik.
+Wenn Ihr Browser „Do Not Track“ oder „Global Privacy Control“ meldet, sendet die Seite gar keine Statistik, und der Server zählt nichts.
+
+Um Missbrauch zu bremsen, zählt der Server höchstens 60 Meldungen pro Minute und IP-Adresse. Dafür hält er die IP-Adresse etwa eine Minute im Arbeitsspeicher. Gespeichert wird sie nicht.
 
 ## Fehlerprotokoll
 
