@@ -41,6 +41,9 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except build assets, image optimisation and files with an extension (favicon.ico, …).
-  matcher: ["/((?!_next/static|_next/image|_vercel|.*\\..*).*)"],
+  // Skip only real static files: build assets, image optimisation and the file types we serve from
+  // public/ or app/ (robots.txt, favicon.ico, …). Everything else — including /de/x.y — gets the CSP.
+  matcher: [
+    "/((?!_next/static|_next/image|_vercel|.*\\.(?:ico|png|jpe?g|svg|webp|gif|txt|xml|webmanifest|woff2?|css|js|map)$).*)",
+  ],
 };
