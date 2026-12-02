@@ -1,5 +1,8 @@
+import { createDb } from "@fend/db";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { loginAs } from "./helpers";
+
+const E2E_DATABASE_URL = process.env.DATABASE_URL_E2E ?? "postgres://postgres:postgres@localhost:5432/fend_e2e";
 
 // Playwright's default UA says "HeadlessChrome", which the beacon rightly treats as a bot.
 const DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -79,7 +82,7 @@ test("non-admins get 404 on every /admin page", async ({ page, browser }) => {
   }
 });
 
-test("sends exactly one page view per visit, and none with Do Not Track or GPC", async ({ browser }) => {
+test("@prod sends exactly one page view per visit, and none with Do Not Track or GPC", async ({ browser }) => {
   // Positive control: a normal browser does send the beacon (once, despite StrictMode in dev).
   const normal = await (await browser.newContext({ userAgent: DESKTOP_UA })).newPage();
   const sent = await beaconsDuring(normal, () => normal.goto("/de/anmelden"));
@@ -96,5 +99,29 @@ test("sends exactly one page view per visit, and none with Do Not Track or GPC",
     const page = await ctx.newPage();
     const none = await beaconsDuring(page, () => page.goto("/de/anmelden"));
     expect(none, signal).toHaveLength(0);
+  }
+});
+
+test("@prod beacon records same-origin page views and ignores cross-origin ones", async ({ request }) => {
+  // Unique path so the row can only come from this test. normalisePath lowercases and keeps /de/*.
+  const path = `/de/prod-smoke-${Date.now()}`;
+  const userAgent = DESKTOP_UA;
+  const send = (secFetchSite: string) =>
+    request.post("/api/v", {
+      headers: { "user-agent": userAgent, "sec-fetch-site": secFetchSite },
+      data: { t: "pv", p: path },
+    });
+
+  // The endpoint always answers 204; only the same-origin request may reach the database.
+  expect((await send("cross-site")).status()).toBe(204);
+  expect((await send("same-origin")).status()).toBe(204);
+
+  const db = createDb(E2E_DATABASE_URL, { max: 1 });
+  try {
+    const rows = await db.$client<{ views: number }[]>`
+      SELECT views FROM page_view_daily WHERE path = ${path}`;
+    expect([...rows].map((r) => r.views)).toEqual([1]);
+  } finally {
+    await db.$client.end();
   }
 });

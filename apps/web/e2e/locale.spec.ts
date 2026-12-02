@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
 
-test("root redirects to /de", async ({ page }) => {
+test("@prod root redirects to /de", async ({ page }) => {
   const res = await page.goto("/");
   expect(new URL(page.url()).pathname).toBe("/de");
   expect(res?.status()).toBe(200);
 });
 
-test("path without locale gets /de prefix", async ({ page }) => {
+test("@prod path without locale gets /de prefix", async ({ page }) => {
   await page.goto("/konto");
   expect(new URL(page.url()).pathname).toMatch(/^\/de\//);
 });
 
-test("unknown locale redirects to /de and never 500s", async ({ page }) => {
+test("@prod unknown locale redirects to /de and never 500s", async ({ page }) => {
   const res = await page.goto("/en/konto");
   expect(res?.status()).not.toBe(500);
   expect(new URL(page.url()).pathname).toMatch(/^\/de\//);

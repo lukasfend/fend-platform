@@ -14,6 +14,7 @@
     "admin:bootstrap": "pnpm --filter web admin:bootstrap",
     "test": "node apps/web/scripts/with-env.mjs pnpm -r --if-present test",
     "e2e": "node apps/web/scripts/with-env.mjs pnpm --filter web e2e",
+    "e2e:prod": "node apps/web/scripts/with-env.mjs pnpm --filter web exec playwright test -c playwright.prod.config.ts",
     "lint": "pnpm --filter web lint",
     "typecheck": "pnpm --filter web exec tsc --noEmit && pnpm --filter @fend/db exec tsc --noEmit",
     "build": "pnpm --filter web build",

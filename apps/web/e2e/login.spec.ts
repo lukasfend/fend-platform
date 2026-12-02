@@ -2,7 +2,7 @@ import { createDb } from "@fend/db";
 import { expect, test } from "@playwright/test";
 import { countMailsAfter, loginAs, magicLinkIn, mailIdsTo, mailText, openMagicLink, waitForMail } from "./helpers";
 
-test("magic-link login with mixed-case email", async ({ page }) => {
+test("@prod magic-link login with mixed-case email", async ({ page }) => {
   const since = new Date();
   await page.goto("/de/anmelden");
   await page.getByLabel("E-Mail-Adresse").fill("  Anna@Fend.test ");

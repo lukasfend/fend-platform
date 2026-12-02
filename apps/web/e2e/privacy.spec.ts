@@ -1,8 +1,6 @@
 import { expect, test, type ConsoleMessage, type Page, type Request } from "@playwright/test";
 import { loginAs } from "./helpers";
 
-const APP_HOST = "localhost:3100"; // playwright.config.ts PORT
-
 // Production policy (lib/csp.ts). `next dev` may append dev-only sources after form-action; nothing else differs.
 const CSP_RE =
   /^default-src 'self'; script-src 'self' 'nonce-([A-Za-z0-9+/=]+)' 'strict-dynamic'(?: '[a-z-]+')*; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'(?: [^;]+)?; frame-ancestors 'none'; base-uri 'self'; form-action 'self'$/;
@@ -39,7 +37,7 @@ async function expectHydrated(page: Page): Promise<void> {
 }
 
 for (const path of ["/de", "/de/anmelden", "/de/impressum", "/api/health"]) {
-  test(`security headers on ${path}`, async ({ request }) => {
+  test(`@prod security headers on ${path}`, async ({ request }) => {
     const res = await request.get(path, { maxRedirects: 0 });
     expect(res.status()).toBe(200);
     const headers = res.headers();
@@ -48,7 +46,7 @@ for (const path of ["/de", "/de/anmelden", "/de/impressum", "/api/health"]) {
   });
 }
 
-test("each response gets a fresh nonce, and every server-rendered script carries it", async ({ request }) => {
+test("@prod each response gets a fresh nonce, and every server-rendered script carries it", async ({ request }) => {
   const a = await request.get("/de");
   const b = await request.get("/de");
   const nonce = a.headers()["content-security-policy"]!.match(CSP_RE)?.[1];
@@ -61,7 +59,7 @@ test("each response gets a fresh nonce, and every server-rendered script carries
   expect(tags.filter((t) => !t.includes(`nonce="${nonce}"`))).toEqual([]);
 });
 
-test("redirects carry the CSP too", async ({ request }) => {
+test("@prod redirects carry the CSP too", async ({ request }) => {
   for (const path of ["/", "/konto", "/en/konto"]) {
     const res = await request.get(path, { maxRedirects: 0 });
     expect(res.status(), path).toBeGreaterThanOrEqual(300);
@@ -70,23 +68,25 @@ test("redirects carry the CSP too", async ({ request }) => {
   }
 });
 
-test("public pages make no third-party requests, no CSP violations, and hydrate", async ({ page }) => {
+test("@prod public pages make no third-party requests, no CSP violations, and hydrate", async ({ page }) => {
   const { requests, violations } = watch(page);
   for (const path of ["/de", "/de/anmelden", "/de/impressum", "/de/datenschutz", "/de/nutzungsbedingungen"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     await expectHydrated(page);
   }
+  // Host of the app under test (localhost:3100 in dev, localhost:3443 in the prod smoke run).
+  const appHost = new URL(page.url()).host;
   const foreign = requests
     .map((r) => new URL(r.url()))
     .filter((u) => u.protocol === "http:" || u.protocol === "https:")
-    .filter((u) => u.host !== APP_HOST)
+    .filter((u) => u.host !== appHost)
     .map((u) => u.href);
   expect(foreign).toEqual([]);
   expect(violations).toEqual([]);
 });
 
-test("logged-in pages and admin make no third-party requests, and only the session cookie exists", async ({
+test("@prod logged-in pages and admin make no third-party requests, and only the session cookie exists", async ({
   page,
   context,
 }) => {
@@ -99,17 +99,23 @@ test("logged-in pages and admin make no third-party requests, and only the sessi
     await page.waitForLoadState("networkidle");
   }
   await expectHydrated(page);
+  const appHost = new URL(page.url()).host;
   const foreign = requests
     .map((r) => new URL(r.url()))
     .filter((u) => u.protocol === "http:" || u.protocol === "https:")
-    .filter((u) => u.host !== APP_HOST)
+    .filter((u) => u.host !== appHost)
     .map((u) => u.href);
   expect(foreign).toEqual([]);
   expect(violations).toEqual([]);
 
-  const names = (await context.cookies()).map((c) => c.name);
-  expect(names).toHaveLength(1);
-  expect(names[0]).toMatch(SESSION_COOKIE);
+  const cookies = await context.cookies();
+  expect(cookies).toHaveLength(1);
+  expect(cookies[0]!.name).toMatch(SESSION_COOKIE);
+  // Production (https) must use the __Secure- prefix and the Secure flag.
+  if (new URL(page.url()).protocol === "https:") {
+    expect(cookies[0]!.secure).toBe(true);
+    expect(cookies[0]!.name.startsWith("__Secure-")).toBe(true);
+  }
 });
 
 test("footer links to the legal pages from every public page", async ({ page }) => {
@@ -154,13 +160,19 @@ test("legal pages render their Markdown", async ({ page }) => {
   await expect(main).toContainText("better-auth.session_token");
 });
 
-test("unknown /de route answers a German 404 page", async ({ page }) => {
+test("@prod unknown /de route answers a German 404 page", async ({ page }) => {
   const res = await page.goto("/de/gibt-es-nicht/wirklich");
   expect(res?.status()).toBe(404);
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
   await expect(page.getByRole("heading", { level: 1, name: "Seite nicht gefunden" })).toBeVisible();
   await page.getByRole("link", { name: "Zur Startseite" }).click();
   await expect(page).toHaveURL(/\/de$/);
+});
+
+test("@prod malformed percent-encoding answers 400 instead of 500", async ({ request }) => {
+  // src/proxy.ts: next-intl threw a URIError (→ 500) on /%ZZ before this guard existed.
+  const res = await request.get("/%ZZ", { maxRedirects: 0 });
+  expect(res.status()).toBe(400);
 });
 
 test("a dotted /de path still goes through the proxy and carries the CSP", async ({ request }) => {
@@ -175,7 +187,7 @@ test("robots.txt is served directly without a locale redirect", async ({ request
   expect(res.headers()["location"]).toBeUndefined();
 });
 
-test("the German /de 404 renders without JavaScript", async ({ browser }) => {
+test("@prod the German /de 404 renders without JavaScript", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   const res = await page.goto("/de/gibt-es-nicht");

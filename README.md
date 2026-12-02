@@ -52,6 +52,7 @@ Requirements: Node.js 22+, pnpm 10 (`corepack enable`), Docker.
 ```bash
 pnpm test        # unit + DB tests (need Postgres running)
 pnpm e2e         # Playwright, starts its own dev server on :3100 against fend_e2e
+pnpm e2e:prod    # smoke subset against next build + next start over https (needs openssl, builds first, ~3 min)
 pnpm lint
 pnpm typecheck
 ```
