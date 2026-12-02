@@ -1,6 +1,6 @@
 import { createDb } from "@fend/db";
 import { expect, test } from "@playwright/test";
-import { countMailsAfter, magicLinkIn, mailText, waitForMail } from "./helpers";
+import { countMailsAfter, magicLinkIn, mailIdsTo, mailText, openMagicLink, waitForMail } from "./helpers";
 
 test("magic-link login with mixed-case email", async ({ page }) => {
   const since = new Date();
@@ -25,7 +25,37 @@ test("magic-link login with mixed-case email", async ({ page }) => {
     await db.$client.end();
   }
 
+  await openMagicLink(page, link);
+  await expect(page).toHaveURL(/\/de\/konto$/);
+  await expect(page.getByText("anna@fend.test")).toBeVisible();
+});
+
+test("link scanners: a plain GET of the mailed link neither logs in nor uses up the token", async ({ page, request }) => {
+  const since = new Date();
+  const earlier = await mailIdsTo("anna@fend.test");
+  const res = await request.post("/api/auth/sign-in/magic-link", {
+    data: { email: "anna@fend.test", callbackURL: "/de/konto", errorCallbackURL: "/de/anmelden" },
+  });
+  expect(res.status()).toBe(200);
+  const link = magicLinkIn(await mailText((await waitForMail("anna@fend.test", since, earlier)).ID));
+  expect(new URL(link).pathname).toBe("/de/anmelden/bestaetigen");
+
+  // What Safe Links & co. do: fetch the URL (twice), follow redirects, keep cookies.
+  for (let i = 0; i < 2; i++) {
+    const scan = await request.get(link);
+    expect(scan.status()).toBe(200);
+    expect(scan.headers()["set-cookie"] ?? "").not.toContain("session_token");
+    const html = await scan.text();
+    expect(html).toContain("Jetzt anmelden");
+    expect(html).not.toMatch(/href="[^"]*magic-link\/verify/); // nothing a crawler could follow
+  }
+  expect((await request.storageState()).cookies.find((c) => c.name.includes("session_token"))).toBeUndefined();
+
+  // The person clicks the button: the token still works.
   await page.goto(link);
+  await expect(page).toHaveURL(link); // the confirm page does not redirect on its own
+  expect((await page.context().cookies()).find((c) => c.name.includes("session_token"))).toBeUndefined();
+  await page.getByRole("button", { name: "Jetzt anmelden" }).click();
   await expect(page).toHaveURL(/\/de\/konto$/);
   await expect(page.getByText("anna@fend.test")).toBeVisible();
 });

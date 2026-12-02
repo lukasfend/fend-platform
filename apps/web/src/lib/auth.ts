@@ -17,9 +17,11 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins/magic-link";
+import { routing } from "@/i18n/routing";
 import { getDb } from "./db";
 import { env } from "./env";
 import { sendMail } from "./mail";
+import { confirmPageUrl } from "./magic-link-url";
 
 export const MAGIC_LINK_TTL_SECONDS = 15 * 60;
 
@@ -127,7 +129,8 @@ function createAuth() {
           if (!(await mayRequestLink(db, to))) return;
           // Not awaited: SMTP takes far longer than the silent no-send branch, so an awaited send would
           // let response time reveal whether an account exists. Failures are logged.
-          void sendMail({ to, ...magicLinkMail(url) }).catch((err: unknown) =>
+          // The mail links to the confirm page, not to the verify endpoint (link scanners, see magic-link-url).
+          void sendMail({ to, ...magicLinkMail(confirmPageUrl(url, routing.defaultLocale)) }).catch((err: unknown) =>
             console.error("[auth] magic-link mail failed", err),
           );
         },

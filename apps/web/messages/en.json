@@ -16,7 +16,10 @@
     "sentHint": "Check your inbox. The link is valid for 15 minutes.",
     "error": "Something went wrong. Please try again.",
     "errorNoAccount": "There is no account for this email address yet. You need an invite.",
-    "errorInvalidLink": "The login link is invalid or has expired. Request a new one."
+    "errorInvalidLink": "The login link is invalid or has expired. Request a new one.",
+    "confirmTitle": "Confirm sign-in",
+    "confirmIntro": "Click the button to sign in to Fend.",
+    "confirmButton": "Sign in now"
   },
   "account": {
     "title": "Account",
