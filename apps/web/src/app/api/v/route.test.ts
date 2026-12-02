@@ -148,6 +148,18 @@ describe("POST /api/v", () => {
     expect((await pageViews())[0]).toMatchObject({ views: 61 });
   });
 
+  it("without X-Real-Ip: no limit in development, one shared bucket in production", async () => {
+    for (let i = 0; i < 61; i++) await POST(beacon(PV, { "x-real-ip": null }));
+    expect((await pageViews())[0]).toMatchObject({ views: 61 });
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      for (let i = 0; i < 61; i++) await POST(beacon(PV, { "x-real-ip": null }));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect((await pageViews())[0]).toMatchObject({ views: 121 });
+  });
+
   it("stops creating new rows after 500 distinct keys per day", async () => {
     const day = toDay(new Date());
     await db.$client`
