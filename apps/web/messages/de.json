@@ -1,4 +1,25 @@
 {
-  "meta": { "title": "Fend – Werkzeuge mit EU-Hosting", "description": "Diagramme, Screenshots und Dienstpläne mit einem Account. Gehostet in Deutschland." },
-  "home": { "badge": "Gehostet in Deutschland · DSGVO-konform" }
+  "meta": {
+    "title": "Fend – Werkzeuge mit EU-Hosting",
+    "description": "Diagramme, Screenshots und Dienstpläne mit einem Account. Gehostet in Deutschland."
+  },
+  "home": {
+    "badge": "Gehostet in Deutschland · DSGVO-konform"
+  },
+  "login": {
+    "title": "Anmelden",
+    "intro": "Gib deine E-Mail-Adresse ein. Wir schicken dir einen Login-Link.",
+    "email": "E-Mail-Adresse",
+    "submit": "Login-Link senden",
+    "sending": "Wird gesendet …",
+    "sent": "Wir haben dir einen Login-Link geschickt.",
+    "sentHint": "Schau in dein Postfach. Der Link ist 15 Minuten gültig.",
+    "error": "Das hat nicht geklappt. Bitte versuche es noch einmal.",
+    "errorNoAccount": "Für diese E-Mail-Adresse gibt es noch kein Konto. Du brauchst eine Einladung.",
+    "errorInvalidLink": "Der Login-Link ist ungültig oder abgelaufen. Fordere einen neuen an."
+  },
+  "account": {
+    "title": "Konto",
+    "signedInAs": "Angemeldet als"
+  }
 }

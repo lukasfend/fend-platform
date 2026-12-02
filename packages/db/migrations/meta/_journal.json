@@ -8,6 +8,13 @@
       "when": 1796228942687,
       "tag": "0000_concerned_natasha_romanoff",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796229444213,
+      "tag": "0001_auth_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import type { Db } from "./client";
 import { normaliseEmail } from "./email";
 import { user } from "./schema";
@@ -12,4 +13,16 @@ export async function seedUser(db: Db, input: { email: string; role?: "user" | "
     .returning({ id: user.id });
   await createPersonalWorkspace(db, row!.id);
   return row!;
+}
+
+/** Makes `email` a platform admin: promotes an existing user or creates one (with personal workspace). Idempotent. */
+export async function bootstrapAdmin(db: Db, email: string): Promise<{ id: string }> {
+  const normalised = normaliseEmail(email);
+  const [existing] = await db
+    .update(user)
+    .set({ role: "admin" })
+    .where(eq(user.email, normalised))
+    .returning({ id: user.id });
+  if (existing) return existing;
+  return seedUser(db, { email: normalised, role: "admin" });
 }

@@ -1,4 +1,25 @@
 {
-  "meta": { "title": "Fend – Tools hosted in the EU", "description": "Diagrams, screenshots and rosters with one account. Hosted in Germany." },
-  "home": { "badge": "Hosted in Germany · GDPR-compliant" }
+  "meta": {
+    "title": "Fend – Tools hosted in the EU",
+    "description": "Diagrams, screenshots and rosters with one account. Hosted in Germany."
+  },
+  "home": {
+    "badge": "Hosted in Germany · GDPR-compliant"
+  },
+  "login": {
+    "title": "Sign in",
+    "intro": "Enter your email address. We will send you a login link.",
+    "email": "Email address",
+    "submit": "Send login link",
+    "sending": "Sending …",
+    "sent": "We have sent you a login link.",
+    "sentHint": "Check your inbox. The link is valid for 15 minutes.",
+    "error": "Something went wrong. Please try again.",
+    "errorNoAccount": "There is no account for this email address yet. You need an invite.",
+    "errorInvalidLink": "The login link is invalid or has expired. Request a new one."
+  },
+  "account": {
+    "title": "Account",
+    "signedInAs": "Signed in as"
+  }
 }
