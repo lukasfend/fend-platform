@@ -23,11 +23,17 @@ const ALLOWED: Record<Role, readonly Action[]> = {
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Conn = Db | Tx;
 
-async function roleOf(db: Conn, userId: string, workspaceId: string): Promise<Role | null> {
-  const [row] = await db
+async function roleOf(
+  db: Conn,
+  userId: string,
+  workspaceId: string,
+  lock?: "update" | "share",
+): Promise<Role | null> {
+  const query = db
     .select({ role: membership.role })
     .from(membership)
     .where(and(eq(membership.workspaceId, workspaceId), eq(membership.userId, userId)));
+  const [row] = lock ? await query.for(lock) : await query;
   return row?.role ?? null;
 }
 
@@ -76,10 +82,19 @@ export async function createGroup(db: Db, ownerId: string, name: string): Promis
   });
 }
 
+/**
+ * Checks that `actorId` may manage the group and takes the locks that make the check race-free.
+ *
+ * Every membership mutation of a group goes through this lock first, so mutators of the same
+ * workspace are serialised: a concurrent owner removal that commits before this call runs is visible
+ * to the role check below. The actor's membership row is also locked (FOR UPDATE), because a removal
+ * from a transaction that does NOT take the workspace lock would otherwise stay invisible: the locked
+ * read blocks on the uncommitted delete and re-checks the row after it commits.
+ */
 async function assertManageableGroup(tx: Tx, actorId: string, workspaceId: string) {
-  const [ws] = await tx.select().from(workspace).where(eq(workspace.id, workspaceId));
+  const [ws] = await tx.select().from(workspace).where(eq(workspace.id, workspaceId)).for("update");
   if (!ws) throw new WorkspaceError("FORBIDDEN");
-  if ((await roleOf(tx, actorId, workspaceId)) !== "owner") throw new WorkspaceError("FORBIDDEN");
+  if ((await roleOf(tx, actorId, workspaceId, "update")) !== "owner") throw new WorkspaceError("FORBIDDEN");
   if (ws.kind === "personal") throw new WorkspaceError("PERSONAL");
 }
 

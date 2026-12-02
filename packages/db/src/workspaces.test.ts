@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { withTestDb } from "../test/setup";
 import { membership, workspace } from "./schema";
@@ -21,6 +21,24 @@ const expectCode = async (p: Promise<unknown>, code: string) => {
   await expect(p).rejects.toBeInstanceOf(WorkspaceError);
   await expect(p).rejects.toMatchObject({ code });
 };
+
+/** Rejects after `ms` so a test waiting on a blocked database call cannot hang forever. */
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    timer.unref?.();
+    p.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 describe("workspaces", () => {
   it("seedUser creates exactly one personal workspace owned by the user", () =>
@@ -82,6 +100,38 @@ describe("workspaces", () => {
       await removeMember(db, a.id, g.id, a.id);
       const rows = await db.select().from(membership).where(eq(membership.workspaceId, g.id));
       expect(rows.map((r) => r.userId)).toEqual([b.id]);
+    }));
+
+  it("rechecks owner authority after a concurrent removal of the actor commits", () =>
+    withTestDb(async (db) => {
+      const a = await seedUser(db, { email: "a@x.at" });
+      const x = await seedUser(db, { email: "x@x.at" });
+      await seedUser(db, { email: "someone@x.at" });
+      const g = await createGroup(db, a.id, "Team");
+      await addMember(db, a.id, g.id, "x@x.at", "owner");
+
+      let attempt!: Promise<void>;
+      await db.transaction(async (tx) => {
+        // Owner X removes owner A; the delete stays uncommitted until the callback returns.
+        await tx
+          .delete(membership)
+          .where(and(eq(membership.workspaceId, g.id), eq(membership.userId, a.id)));
+        attempt = addMember(db, a.id, g.id, "someone@x.at", "viewer");
+        // addMember must wait for the uncommitted delete to settle before it can decide.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const state = await Promise.race([
+          attempt.then(
+            () => "settled",
+            () => "settled",
+          ),
+          new Promise((resolve) => setTimeout(() => resolve("pending"), 50)),
+        ]);
+        expect(state).toBe("pending");
+      });
+
+      await expectCode(withTimeout(attempt, 3_000, "addMember after concurrent owner removal"), "FORBIDDEN");
+      const rows = await db.select().from(membership).where(eq(membership.workspaceId, g.id));
+      expect(rows.map((r) => r.userId)).toEqual([x.id]);
     }));
 
   it("rejects members on personal workspaces and finds users case-insensitively", () =>
